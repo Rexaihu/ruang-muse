@@ -1,5 +1,6 @@
 // Validate the two stores independently. A damaged log must never hide profiles.
-const appVersion = Ruang.appVersion?.() || "1.2.1";
+const appVersion = Ruang.appVersion?.() || "1.3.1";
+const MAX_ACCOUNTS = 50;
 const isRecord = (v) =>
   v !== null && typeof v === "object" && !Array.isArray(v);
 const records = (v) => (Array.isArray(v) ? v.filter(isRecord) : []);
@@ -82,6 +83,16 @@ function readConfig(defaults) {
       active: false,
     });
   }
+  if (accounts.length > MAX_ACCOUNTS) {
+    problem(
+      "accountLimit",
+      "Jumlah akun (" +
+        accounts.length +
+        ") melebihi batas maksimal " +
+        MAX_ACCOUNTS +
+        ". Hapus sebagian akun sebelum menambah akun baru.",
+    );
+  }
   const items = records(raw.skills).filter(
     (x) => typeof x.name === "string" && typeof x.text === "string",
   );
@@ -148,12 +159,13 @@ function readWork() {
     )
       return;
     const batch = asString(x.batch);
+    const status = batch && x.status === "sent" ? "review" : x.status;
     // Legacy delivery entries could contain an entire command in detail.
     const text = state.snippets && !batch ? summaryText(asString(x.text)) : "";
     return {
       key,
       time: x.time,
-      status: x.status,
+      status,
       text,
       batch,
       run: asString(x.run).slice(0, 64),
@@ -194,7 +206,10 @@ function readWork() {
             typeof v === "string" &&
             Object.hasOwn(outcomes, v),
         )
-        .map(([k, v]) => [k, v === "sending" ? "uncertain" : v]),
+        .map(([k, v]) => [
+          k,
+          v === "sending" || v === "submitted" ? "uncertain" : v,
+        ]),
     );
     if (Object.keys(states).length)
       out.batches.push({

@@ -19,6 +19,27 @@ public final class NavigationPolicyTest {
             NavigationPolicy.decide(true, "about", null, null, null, "blank"),
             "main-frame about:blank");
 
+        // Meta auth host completes Muse login: main-frame OTP POST and the
+        // session bootstrap handoff must pass untouched (exact host only).
+        expect(NavigationPolicy.Decision.ALLOW,
+            NavigationPolicy.decide(true, "https", "auth.meta.com", "auth.meta.com", null),
+            "main-frame auth.meta.com login");
+        expect(NavigationPolicy.Decision.BLOCK_EXTERNAL,
+            NavigationPolicy.decide(true, "https", "auth.meta.com.evil.example", "auth.meta.com.evil.example", null),
+            "main-frame auth suffix spoof");
+        expect(NavigationPolicy.Decision.BLOCK_EXTERNAL,
+            NavigationPolicy.decide(true, "https", "sub.auth.meta.com", "sub.auth.meta.com", null),
+            "main-frame auth subdomain");
+        expect(NavigationPolicy.Decision.BLOCK_EXTERNAL,
+            NavigationPolicy.decide(true, "https", "auth.meta.com:8443", "auth.meta.com", null),
+            "main-frame auth non-default port");
+        expect(NavigationPolicy.Decision.BLOCK_INSECURE,
+            NavigationPolicy.decide(true, "http", "auth.meta.com", "auth.meta.com", null),
+            "main-frame http auth");
+        expect(NavigationPolicy.Decision.BLOCK_INSECURE,
+            NavigationPolicy.decide(true, "https", "user@auth.meta.com", "auth.meta.com", "user"),
+            "main-frame userinfo auth");
+
         // Main-frame external HTTPS origins are blocked for dialog/record.
         expect(NavigationPolicy.Decision.BLOCK_EXTERNAL,
             NavigationPolicy.decide(true, "https", "external.example", "external.example", null),
@@ -147,6 +168,12 @@ public final class NavigationPolicyTest {
             NavigationPolicy.isApprovedMatch(approved, normalized, "POST", false),
             "POST never matches GET approval");
         expect(false,
+            NavigationPolicy.isApprovedMatch(approved, normalized, null, false),
+            "null/unknown method never matches GET approval");
+        expect(false,
+            NavigationPolicy.isApprovedMatch(approved, normalized, "", false),
+            "blank/unknown method never matches GET approval");
+        expect(false,
             NavigationPolicy.isApprovedMatch(approved, normalized, "GET", true),
             "expired approval rejected");
         expect(false,
@@ -171,6 +198,148 @@ public final class NavigationPolicyTest {
             NavigationPolicy.hostLabel("http", "evil.example", -1, null),
             "http scheme shown in host label");
 
-        System.out.println("PASS: NavigationPolicy intercept, subframe, canonical URL, and approval cases");
+        // Destination label displays host+path without leaking userinfo or control/bidi chars,
+        // and indicates when a query string is present (?…).
+        expect("github.com/yonschpnks/ruang-muse/releases",
+            NavigationPolicy.destinationLabel("https", "GitHub.com", -1, null, "/yonschpnks/ruang-muse/releases"),
+            "destination host+path");
+        expect("example.com/",
+            NavigationPolicy.destinationLabel("https", "example.com", -1, null, ""),
+            "destination default root path");
+        expect("https://evil.example/login",
+            NavigationPolicy.destinationLabel("https", "evil.example", -1, "user:secret", "/login"),
+            "destination omits userinfo");
+        expect("example.com/ab",
+            NavigationPolicy.destinationLabel("https", "example.com", -1, null, "/a\r\n\u202eb"),
+            "destination strips control and bidi chars");
+        expect("example.com/auth?\u2026",
+            NavigationPolicy.destinationLabel("https", "example.com", -1, null, "/auth", "next=https://evil.test"),
+            "destination marks query presence with ?…");
+        expect("example.com/auth",
+            NavigationPolicy.destinationLabel("https", "example.com", -1, null, "/auth", ""),
+            "destination omits ?… for empty query");
+        String longDest = NavigationPolicy.destinationLabel("https", "example.com", -1, null, "/" + "a".repeat(200));
+        expect(120, longDest.length(), "destination truncated to 120 chars");
+        expect(true, longDest.endsWith("\u2026"), "destination ends with ellipsis");
+        String longDestQuery = NavigationPolicy.destinationLabel("https", "example.com", -1, null, "/" + "a".repeat(200), "token=1");
+        expect(120, longDestQuery.length(), "destination with query truncated to 120 chars");
+        expect(true, longDestQuery.endsWith("\u2026?\u2026"), "truncated destination preserves ?… marker");
+
+        // Method classification (never mislabel unknown method as GET).
+        expect(NavigationPolicy.RequestMethodKind.GET, NavigationPolicy.classifyMethod("GET"), "GET method");
+        expect(NavigationPolicy.RequestMethodKind.GET, NavigationPolicy.classifyMethod("get"), "lowercase get method");
+        expect(NavigationPolicy.RequestMethodKind.NON_GET, NavigationPolicy.classifyMethod("POST"), "POST method");
+        expect(NavigationPolicy.RequestMethodKind.NON_GET, NavigationPolicy.classifyMethod("PUT"), "PUT method");
+        expect(NavigationPolicy.RequestMethodKind.UNKNOWN, NavigationPolicy.classifyMethod(null), "null method is UNKNOWN");
+        expect(NavigationPolicy.RequestMethodKind.UNKNOWN, NavigationPolicy.classifyMethod("   "), "blank method is UNKNOWN");
+        expect("POST", NavigationPolicy.safeMethodLabel("post\r\n"), "safe method label");
+        expect("tidak diketahui", NavigationPolicy.safeMethodLabel(null), "safe method label for null");
+
+        // Bug #6 / Audit #24: New-window decision policy (zero dialog-less load paths;
+        // unknown method treated identically to NON_GET / safest GET-only confirmation).
+        for (NavigationPolicy.NewWindowAction action : NavigationPolicy.NewWindowAction.values()) {
+            boolean isLoad = action.name().startsWith("CONFIRM_");
+            expect(isLoad, NavigationPolicy.isNewWindowDialogAction(action),
+                "every loadable new-window action must require dialog: " + action);
+        }
+        // Non-gesture and about:blank always ignored.
+        expect(NavigationPolicy.NewWindowAction.IGNORE,
+            NavigationPolicy.decideNewWindow(false, true, true, "https", "muse.ai", "muse.ai", null, null, "GET"),
+            "non-gesture new window ignored");
+        expect(NavigationPolicy.NewWindowAction.IGNORE,
+            NavigationPolicy.decideNewWindow(true, true, true, "about", null, null, null, "blank", "GET"),
+            "about:blank new window ignored");
+
+        // Insecure schemes / userinfo always hard-blocked without dialog load option.
+        expect(NavigationPolicy.NewWindowAction.BLOCK_INSECURE,
+            NavigationPolicy.decideNewWindow(true, true, true, "http", "muse.ai", "muse.ai", null, null, "GET"),
+            "http new window blocked");
+        expect(NavigationPolicy.NewWindowAction.BLOCK_INSECURE,
+            NavigationPolicy.decideNewWindow(true, true, true, "javascript", null, null, null, "alert(1)", "GET"),
+            "javascript new window blocked");
+        expect(NavigationPolicy.NewWindowAction.BLOCK_INSECURE,
+            NavigationPolicy.decideNewWindow(true, true, true, "file", "", "", null, "/etc/hosts", "GET"),
+            "file new window blocked");
+        expect(NavigationPolicy.NewWindowAction.BLOCK_INSECURE,
+            NavigationPolicy.decideNewWindow(true, true, true, "data", null, null, null, "text/html,<h1>x</h1>", "GET"),
+            "data new window blocked");
+        expect(NavigationPolicy.NewWindowAction.BLOCK_INSECURE,
+            NavigationPolicy.decideNewWindow(true, true, true, "https", "user@muse.ai", "muse.ai", "user", null, "GET"),
+            "userinfo new window blocked");
+
+        // Trusted Muse new windows ALWAYS require dialog (never silent load), and unknown == NON_GET.
+        expect(NavigationPolicy.NewWindowAction.CONFIRM_TRUSTED_GET,
+            NavigationPolicy.decideNewWindow(true, true, true, "https", "muse.ai", "muse.ai", null, null, "GET"),
+            "trusted new window GET requires confirmation dialog");
+        expect(NavigationPolicy.NewWindowAction.CONFIRM_TRUSTED_GET,
+            NavigationPolicy.decideNewWindow(true, true, true, "https", "www.muse.ai", "www.muse.ai", null, null, "get"),
+            "trusted www new window GET requires confirmation dialog");
+        expect(NavigationPolicy.NewWindowAction.CONFIRM_TRUSTED_GET_ONLY,
+            NavigationPolicy.decideNewWindow(true, true, true, "https", "muse.ai", "muse.ai", null, null, "POST"),
+            "trusted new window form POST requires GET-only confirmation");
+        expect(NavigationPolicy.NewWindowAction.CONFIRM_TRUSTED_GET_ONLY,
+            NavigationPolicy.decideNewWindow(true, true, true, "https", "muse.ai", "muse.ai", null, null, null),
+            "trusted new window unknown(null) method treated safest like NON_GET");
+        expect(NavigationPolicy.NewWindowAction.CONFIRM_TRUSTED_GET_ONLY,
+            NavigationPolicy.decideNewWindow(true, true, true, "https", "muse.ai", "muse.ai", null, null, "   "),
+            "trusted new window unknown(blank) method treated safest like NON_GET");
+        expect(NavigationPolicy.NewWindowAction.IGNORE,
+            NavigationPolicy.decideNewWindow(true, false, true, "https", "muse.ai", "muse.ai", null, null, "GET"),
+            "trusted new window hidden session never loads silently");
+        expect(NavigationPolicy.NewWindowAction.IGNORE,
+            NavigationPolicy.decideNewWindow(true, true, false, "https", "muse.ai", "muse.ai", null, null, "GET"),
+            "trusted new window when modal busy never loads silently");
+
+        // External HTTPS new windows ALWAYS require external dialog; unknown == NON_GET; busy/hidden recorded.
+        expect(NavigationPolicy.NewWindowAction.CONFIRM_EXTERNAL_GET,
+            NavigationPolicy.decideNewWindow(true, true, true, "https", "example.com", "example.com", null, null, "GET"),
+            "external new window GET requires dialog");
+        expect(NavigationPolicy.NewWindowAction.CONFIRM_EXTERNAL_GET_ONLY,
+            NavigationPolicy.decideNewWindow(true, true, true, "https", "example.com", "example.com", null, null, "POST"),
+            "external new window form POST requires GET-only dialog");
+        expect(NavigationPolicy.NewWindowAction.CONFIRM_EXTERNAL_GET_ONLY,
+            NavigationPolicy.decideNewWindow(true, true, true, "https", "example.com", "example.com", null, null, null),
+            "external new window unknown(null) method treated safest like NON_GET");
+        expect(NavigationPolicy.NewWindowAction.BLOCK_RECORD,
+            NavigationPolicy.decideNewWindow(true, false, true, "https", "example.com", "example.com", null, null, "POST"),
+            "external new window hidden session recorded as blocked");
+        expect(NavigationPolicy.NewWindowAction.BLOCK_RECORD,
+            NavigationPolicy.decideNewWindow(true, true, false, "https", "example.com", "example.com", null, null, "GET"),
+            "external new window modal busy recorded as blocked");
+
+        // Dialog wording clearly distinguishes POST and UNKNOWN and guarantees GET-only disclosure.
+        String trustedGetMsg = NavigationPolicy.trustedNewWindowMessage("Tim", "muse.ai/doc?\u2026", "GET");
+        expect(true, trustedGetMsg.contains("muse.ai/doc?\u2026") && trustedGetMsg.contains("GET")
+            && trustedGetMsg.contains("tanpa mengirim data formulir"), "trusted GET dialog message");
+        String trustedPostMsg = NavigationPolicy.trustedNewWindowMessage("Tim", "muse.ai/submit", "POST");
+        expect(true, trustedPostMsg.contains("POST") && trustedPostMsg.contains("tanpa mengirim data formulir"),
+            "trusted POST dialog message");
+        String trustedUnknownMsg = NavigationPolicy.trustedNewWindowMessage("Tim", "muse.ai/submit", null);
+        expect(true, trustedUnknownMsg.contains("tidak diketahui") && trustedUnknownMsg.contains("POST")
+            && trustedUnknownMsg.contains("tanpa mengirim data formulir"), "trusted UNKNOWN dialog message");
+        String extPostMsg = NavigationPolicy.externalNavigationMessage("Tim", "ext.example/pay", "POST");
+        expect(true, extPostMsg.contains("POST") && extPostMsg.contains("tanpa mengirim data formulir"),
+            "external POST dialog message");
+        String extUnknownMsg = NavigationPolicy.externalNavigationMessage("Tim", "ext.example/pay", null);
+        expect(true, extUnknownMsg.contains("tidak diketahui") && extUnknownMsg.contains("POST")
+            && extUnknownMsg.contains("tanpa mengirim data formulir"), "external UNKNOWN dialog message");
+
+        // Audit C2: about:blank transport close must not show misleading timeout toast.
+        expect(true, NavigationPolicy.shouldToastTransportTimeout(false, true),
+            "timeout toast allowed when non-blank transport stalled on visible session");
+        expect(false, NavigationPolicy.shouldToastTransportTimeout(true, true),
+            "timeout toast suppressed when transport was about:blank");
+        expect(false, NavigationPolicy.shouldToastTransportTimeout(false, false),
+            "timeout toast suppressed when session is not active/visible");
+        expect(false, NavigationPolicy.shouldToastTransportTimeout(true, false),
+            "timeout toast suppressed for about:blank on hidden session");
+
+        // Audit C3: BLOCK_RECORD feedback consistent whenever activity is resumed (both hidden & modal-busy).
+        expect(true, NavigationPolicy.shouldToastBlockedNewWindow(true),
+            "BLOCK_RECORD toasts when activity is resumed (hidden or modal-busy)");
+        expect(false, NavigationPolicy.shouldToastBlockedNewWindow(false),
+            "BLOCK_RECORD does not toast when activity is paused");
+
+        System.out.println("PASS: NavigationPolicy intercept, subframe, canonical URL, destination label (?…), method kind, new-window policy, transport/BLOCK_RECORD feedback, and approval cases");
     }
 }

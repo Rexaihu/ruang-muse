@@ -224,6 +224,15 @@ function showDialog(title, html) {
   dialog.querySelector("input:not([type=radio]):not([type=checkbox])")?.focus();
 }
 function edit(a) {
+  if (!a && state.accounts.length >= MAX_ACCOUNTS) {
+    notice(
+      "Batas maksimal " +
+        MAX_ACCOUNTS +
+        " akun telah tercapai. Hapus akun yang tidak digunakan dulu.",
+    );
+    return;
+  }
+  dropStagedAvatar();
   const custom = photoValid(a?.photo);
   showDialog(
     a ? "Edit Akun" : "Tambah Akun",
@@ -381,6 +390,8 @@ function settings() {
  <small>Opsional, hingga 110 karakter per tugas di perangkat. Isi Broadcast dan draf tidak disimpan di riwayat baru. Hindari memasukkan rahasia.</small></div>
  <div class="row settings-link">${btn("wipe", "Trash2", "Hapus riwayat aktivitas", "border")}</div>
  ${recovery ? btn("restore", "RefreshCw", "Pulihkan profil lokal", "soft full") : ""}
+ ${backupSettingsSection()}
+ ${updateSettingsSection()}
  <div class="row settings-link">${btn("go", "ShieldCheck", "Notifikasi dan Auto Approve", "soft", "approval")}</div>
  <div class="row">Profil WebView terpisah <b>${supported ? "Didukung" : "Belum tersedia"}</b></div>
  <div class="row"><p>Status aktif berarti ruang browser terbuka. Tidur menutup ruang dan mempertahankan data sesi yang diizinkan situs. Untuk keluar dari akun, gunakan menu keluar di Muse.</p></div></article>`
@@ -522,6 +533,7 @@ document.addEventListener("click", (e) => {
       state.accounts = state.accounts.filter((t) => t !== a);
       state.watched = state.watched.filter((i) => i !== a.id);
       if (save(a.key)) {
+        if (state.accounts.length <= MAX_ACCOUNTS) problem("accountLimit", "");
         if (a.photo) native({ mode: "dropAvatar", name: a.photo });
         forgetWork(a);
         command("remove", [a]);
@@ -594,6 +606,7 @@ document.addEventListener("submit", (e) => {
           Object.assign(item, before);
           return;
         }
+        if (stagedAvatar === photo) stagedAvatar = "";
         if (before.photo && before.photo !== photo)
           native({ mode: "dropAvatar", name: before.photo });
         dialog.close();
@@ -601,6 +614,15 @@ document.addEventListener("submit", (e) => {
         notice("Akun diperbarui");
         return;
       } else {
+        if (state.accounts.length >= MAX_ACCOUNTS) {
+          const msg =
+            "Batas maksimal " +
+            MAX_ACCOUNTS +
+            " akun telah tercapai. Hapus akun yang tidak digunakan dulu.";
+          $(".error").textContent = msg;
+          notice(msg);
+          return;
+        }
         const newId = state.next++;
         const added = {
           ...attrs,
@@ -618,6 +640,7 @@ document.addEventListener("submit", (e) => {
           state.watched = state.watched.filter((v) => v !== newId);
           return;
         }
+        if (stagedAvatar === photo) stagedAvatar = "";
         dialog.close();
         render();
         command("open", [added]);

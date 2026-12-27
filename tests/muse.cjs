@@ -56,8 +56,10 @@ const callCode = (b, args) => {
  input.onchange=()=>{files=[...input.files];chips.textContent=files.map(f=>f.name).join(', ')};
  document.querySelector('#editor button').onclick=()=>{
   if(!area.value.trim())return;
-  sends++;const item=document.createElement('div');item.dataset.messageAuthorRole='user';item.textContent=area.value;
-  conversation.append(item);area.value='';chips.textContent='';input.value='';
+  sends++;const item=document.createElement('div');item.dataset.messageAuthorRole='user';
+  for(const f of files){const att=document.createElement('span');att.dataset.testid='attachment';att.textContent=f.name;item.append(att);}
+  const body=document.createElement('p');body.textContent=area.value;item.append(body);
+  conversation.append(item);area.value='';chips.textContent='';input.value='';files=[];
  };
  approvals.onclick=e=>{if(e.target.textContent==='Approve')clicks++};
  </script></body></html>`;

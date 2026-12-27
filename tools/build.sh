@@ -20,8 +20,8 @@ echo "18a0a51ad129e0c8563f031d46c8a7e61169f56ae84e562a0d75686941262111  $aar" | 
 unzip -p "$aar" classes.jar > webkit.jar
 sed 's@<manifest @<manifest package="id.ruangmuse.hub" @' "$src/AndroidManifest.xml" > AndroidManifest.xml
 "$tools/aapt2" compile --dir "$src/res" -o resources.zip
-"$tools/aapt2" link -I "$jar" -A "$src/assets" --manifest AndroidManifest.xml --java . --min-sdk-version 28 --target-sdk-version 35 --version-name 1.2.1 --version-code 7 -o base.apk resources.zip
-java -m jdk.compiler/com.sun.tools.javac.Main -nowarn -source 17 -target 17 -cp "$jar:webkit.jar" -d classes id/ruangmuse/hub/R.java "$src/java/id/ruangmuse/hub/"*.java
+"$tools/aapt2" link -I "$jar" -A "$src/assets" --manifest AndroidManifest.xml --java . --min-sdk-version 28 --target-sdk-version 35 --version-name 1.3.1 --version-code 9 -o base.apk resources.zip
+java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -nowarn -source 17 -target 17 -cp "$jar:webkit.jar" -d classes id/ruangmuse/hub/R.java "$src/java/id/ruangmuse/hub/"*.java
 (cd classes && zip -q -r ../app.jar .)
 "$tools/d8" --release --min-api 28 --lib "$jar" --output dex app.jar webkit.jar
 (cd dex && zip -q ../base.apk classes.dex)
@@ -36,7 +36,7 @@ sign() {
     "$tools/apksigner" sign --ks "$keys/local.jks" --ks-pass "file:$keys/keypass" --out "$out/$2.apk" "$1"
     "$tools/apksigner" verify --verbose "$out/$2.apk"
 }
-sign align.apk Ruang-Muse-1.2.1
+sign align.apk Ruang-Muse-1.3.1
 mkdir test
 cd test
 mkdir classes dex

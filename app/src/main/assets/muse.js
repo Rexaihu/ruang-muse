@@ -67,10 +67,13 @@
     '[data-testid="task-completed"],[data-task-status="completed"]';
   const errorSelector =
     '[data-status="failed"],[data-testid="message-error"],[data-testid="task-error"]';
+  const JOB_TTL_MS = 120000;
+  const JOB_IDLE_TTL_MS = 45000;
   let task = "",
     serial = 0,
     job = null,
-    observed = null;
+    observed = null,
+    mutating = false;
   const messageKey = (e) => e?.dataset.messageId || e?.id || "";
   const conversationSelector =
     "[data-conversation-id],[data-thread-id],[data-chat-id],[data-conversation]";
@@ -99,7 +102,8 @@
     );
   }
   function anchor(editor) {
-    const users = all(document, userSelector).filter(visible);
+    const allUsers = all(document, userSelector);
+    const users = allUsers.filter(visible);
     const user = users.at(-1);
     return {
       ...context(editor),
@@ -107,7 +111,8 @@
       user,
       oldKey: messageKey(user),
       oldText: norm(user?.innerText),
-      ids: new Set(users.map(messageKey).filter(Boolean)),
+      ids: new Set(allUsers.map(messageKey).filter(Boolean)),
+      nodes: new Set(allUsers),
       count: users.length,
     };
   }
@@ -120,18 +125,64 @@
       norm(a.user?.innerText) === a.oldText
     );
   }
-  function newMessage(a, text) {
-    if (!sameContext(a, a.editor)) return false;
+  const messageAttachmentSelector =
+    'img[src^="blob:"],img[src^="data:"],video,audio,a[download],a[href^="blob:"],a[href^="data:"],[data-attachment-id],[data-testid="attachment"],[data-testid="attachment-preview"],[data-testid*="attachment" i],[data-file-name],[data-filename]';
+  function messageBodyText(el) {
+    if (!el) return "";
+    if (!el.querySelector(messageAttachmentSelector)) return norm(el.innerText);
+    const clone = el.cloneNode(true);
+    clone
+      .querySelectorAll(messageAttachmentSelector)
+      .forEach((n) => n.remove());
+    return norm(clone.textContent);
+  }
+  function hasMessageAttachment(el, files) {
+    if (!files || !files.length) return true;
+    if (!el) return false;
+    if (
+      el.matches(
+        '[data-has-attachments="true"],[data-attachment-count]:not([data-attachment-count="0"])',
+      )
+    )
+      return true;
+    if (all(el, messageAttachmentSelector).some(visible)) return true;
+    const names = files.map((f) => norm(f.name).toLowerCase()).filter(Boolean);
+    if (
+      names.length &&
+      all(el, "img").some(
+        (img) =>
+          visible(img) &&
+          names.some((n) =>
+            [img.alt, img.title].some(
+              (v) => v && norm(v).toLowerCase().includes(n),
+            ),
+          ),
+      )
+    )
+      return true;
+    return false;
+  }
+  function newMessage(a, text, files = null) {
+    const ctxEditor = a.editor?.isConnected ? a.editor : composer();
+    if (!sameContext(a, ctxEditor)) return false;
     const users = all(document, userSelector).filter(visible),
       latest = users.at(-1);
-    if (!latest || latest === a.user || norm(latest.innerText) !== norm(text))
-      return false;
+    if (!latest || latest === a.user || a.nodes?.has(latest)) return false;
+    const hasFiles = !!(files && files.length);
+    if (hasFiles && !hasMessageAttachment(latest, files)) return false;
+    const target = norm(text);
+    const textMatches =
+      norm(latest.innerText) === target ||
+      (hasFiles && messageBodyText(latest) === target);
+    if (!textMatches) return false;
     const id = messageKey(latest);
-    return id
-      ? !a.ids.has(id)
-      : users.length > a.count && (!a.user || users.includes(a.user));
+    if (id) return !a.ids.has(id);
+    return users.length > a.count && (!a.user || users.includes(a.user));
   }
-  function inspect() {
+  function inspect(req) {
+    pruneJob(true);
+    if (req?.idle === true && job && !job.clicked) releaseJob(true);
+    if (job) return "busy";
     reviewed = null;
     const e = composer();
     if (!e) return ambiguous ? "ambiguous" : "wait";
@@ -244,9 +295,15 @@
       : null;
   }
   // A key or button is only an intention. Never export its draft.
-  function remember(e, text, batch = "") {
+  function remember(e, text, batch = "", files = []) {
     if (!norm(text)) return;
-    const item = { ...anchor(e), text, at: Date.now(), batch };
+    const item = {
+      ...anchor(e),
+      text,
+      at: Date.now(),
+      batch,
+      files: Array.isArray(files) ? files.slice() : [],
+    };
     intent = item;
     setTimeout(() => {
       if (intent === item) intent = null;
@@ -254,22 +311,40 @@
   }
   function acceptIntent() {
     if (!intent) return;
-    if (Date.now() - intent.at > 30000 || !sameContext(intent, intent.editor)) {
+    const ctxEditor = intent.editor?.isConnected ? intent.editor : composer();
+    if (Date.now() - intent.at > 30000 || !sameContext(intent, ctxEditor)) {
       intent = null;
       return;
     }
-    if (!newMessage(intent, intent.text)) return;
+    if (!newMessage(intent, intent.text, intent.files)) return;
     current = intent;
     intent = null;
     task = clean(current.text).slice(0, 2000);
     current.text = "";
     serial++;
   }
+  function attachmentControl(target, root, editor) {
+    if (!target || !root?.contains(target)) return false;
+    if (target.matches?.("input[type=file]")) return true;
+    const label = target.closest?.("label");
+    if (label?.control?.matches?.("input[type=file]")) return true;
+    const b = target.closest?.("button,[role=button]");
+    if (!b || !root.contains(b) || b === sendControl(editor)) return false;
+    const hint = [
+      title(b),
+      b.dataset?.testid,
+      b.getAttribute("name"),
+      b.getAttribute("data-action"),
+    ].join(" ");
+    return /attach|lampir|upload|unggah|file|berkas|image|gambar|photo|foto|media|library|pustaka|gallery|galeri|document|dokumen|paperclip|clip/i.test(
+      hint,
+    );
+  }
   for (const event of ["input", "change", "drop", "paste"])
     document.addEventListener(
       event,
       (e) => {
-        if (!e.isTrusted || !job || job.clicked) return;
+        if (mutating || !e.isTrusted || !job || job.clicked) return;
         if (
           scope(job.editor)?.contains(e.target) ||
           e.target.matches?.("input[type=file]")
@@ -281,8 +356,17 @@
   document.addEventListener(
     "click",
     (event) => {
+      if (!event.isTrusted) return;
+      if (
+        !mutating &&
+        job &&
+        !job.clicked &&
+        attachmentControl(event.target, scope(job.editor), job.editor)
+      ) {
+        job.edited = true;
+      }
       const b = event.target.closest?.("button,[role=button]");
-      if (!b || !event.isTrusted) return;
+      if (!b) return;
       const e = composer();
       if (e && sendControl(e) === b && live(b)) remember(e, inputText(e));
     },
@@ -448,6 +532,7 @@
     return category;
   }
   function snapshot(req) {
+    pruneJob(false);
     const pending = approvals();
     const auto = [];
     if (!document.hidden && req.enabled?.length)
@@ -456,7 +541,7 @@
         if (category) auto.push(category);
       }
     const user = last(userSelector);
-    const msg = clean(user?.innerText);
+    const msg = clean(messageBodyText(user));
     const messageId = user?.dataset.messageId || user?.id || digest(msg);
     const busy =
       !!last(
@@ -468,7 +553,13 @@
         ),
       );
     acceptIntent();
-    if (current && !sameContext(current, current.editor)) {
+    if (
+      current &&
+      !sameContext(
+        current,
+        current.editor?.isConnected ? current.editor : composer(),
+      )
+    ) {
       current = null;
       task = "";
     }
@@ -587,7 +678,200 @@
       all(root, "input[type=file]").some((f) => f.files.length)
     );
   }
+  function jobExpired(j) {
+    if (!j) return false;
+    const now = Date.now();
+    if (j.clicked) {
+      return (
+        now - j.touched > JOB_IDLE_TTL_MS ||
+        now - j.at > JOB_TTL_MS + JOB_IDLE_TTL_MS
+      );
+    }
+    return now - j.at > JOB_TTL_MS || now - j.touched > JOB_IDLE_TTL_MS;
+  }
+  function isJobConfirmed(j) {
+    if (!j || !j.clicked) return false;
+    if (j.confirmed) return true;
+    if (newMessage(j, j.text, j.files)) {
+      j.confirmed = true;
+      acceptIntent();
+      return true;
+    }
+    return false;
+  }
+  function sameUploadedFiles(j, root) {
+    const f = j.input;
+    return !!(
+      f &&
+      root &&
+      root.contains(f) &&
+      f.files.length === j.files.length &&
+      j.files.every((file, i) => file === f.files[i]) &&
+      !all(root, "input[type=file]").some((x) => x !== f && x.files.length)
+    );
+  }
+  function hasForeignPreview(j, root) {
+    const items = previews(root);
+    if (!items.length) return false;
+    const files = j.files || [];
+    if (!files.length) return true;
+    const thumbnails = all(
+      root,
+      'img[src^="blob:"],img[src^="data:"],[data-attachment-id] img',
+    ).filter(visible);
+    if (
+      thumbnails.length >
+      files.filter((file) => file.type.startsWith("image/")).length
+    )
+      return true;
+    for (const selector of [
+      "[data-attachment-id]",
+      '[data-testid="attachment"]',
+      '[data-testid="attachment-preview"]',
+      '[aria-label*="remove attachment" i]',
+      '[aria-label*="remove file" i]',
+      '[aria-label*="hapus lampiran" i]',
+    ]) {
+      const count = all(root, selector).filter(visible).length;
+      if (count > files.length) return true;
+    }
+    const names = files
+      .map((file) => norm(file.name).toLowerCase())
+      .filter(Boolean);
+    for (const item of items) {
+      if (item.matches("button,[role=button]")) continue;
+      const clone = item.cloneNode(true);
+      clone
+        .querySelectorAll("button,[role=button],svg,script,style")
+        .forEach((n) => n.remove());
+      const label = norm(
+        clone.textContent ||
+          item.getAttribute("alt") ||
+          item.getAttribute("data-file-name") ||
+          item.getAttribute("data-filename") ||
+          "",
+      ).toLowerCase();
+      if (label && !names.some((n) => label === n || label.includes(n))) {
+        return true;
+      }
+    }
+    return false;
+  }
+  function clearEditorText(e) {
+    if (e.tagName === "TEXTAREA") {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value",
+      ).set.call(e, "");
+      e.dispatchEvent(
+        new InputEvent("input", {
+          data: "",
+          inputType: "deleteContentBackward",
+          bubbles: true,
+        }),
+      );
+      return;
+    }
+    const prev = document.activeElement;
+    e.focus();
+    const sel = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(e);
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+    let deleted = false;
+    try {
+      mutating = true;
+      deleted = document.execCommand("delete", false);
+    } finally {
+      mutating = false;
+    }
+    if (!deleted && norm(inputText(e))) {
+      e.textContent = "";
+      e.dispatchEvent(
+        new InputEvent("input", {
+          data: "",
+          inputType: "deleteContentBackward",
+          bubbles: true,
+        }),
+      );
+    }
+    if (
+      prev &&
+      prev !== e &&
+      prev.isConnected &&
+      typeof prev.focus === "function"
+    ) {
+      prev.focus();
+    } else if (prev !== e && document.activeElement === e) {
+      e.blur();
+    }
+  }
+  // Partial safe cleanup: clean untouched bot text independently of file/preview/writing state,
+  // clean files only when File object identities match exactly and no foreign previews exist.
+  // Never clear genuine user drafts, user-edited text, or user-changed/clicked composer content.
+  function cleanupComposer(j) {
+    const result = { cleanedText: false, cleanedFiles: false, leftover: false };
+    if (!j) return result;
+    const e = j.editor;
+    const validEditor = !!(
+      e &&
+      e.isConnected &&
+      sameContext(j, e) &&
+      composer() === e
+    );
+    if (
+      j.clicked ||
+      j.edited ||
+      (!j.filledText && !j.filledFiles) ||
+      !validEditor
+    ) {
+      result.leftover = !!(validEditor && hasDraft(e));
+      return result;
+    }
+    const root = scope(e);
+    const currentText = norm(inputText(e));
+    if (j.filledText && currentText && currentText === norm(j.text)) {
+      clearEditorText(e);
+      result.cleanedText = !norm(inputText(e));
+    }
+    if (
+      j.filledFiles &&
+      sameUploadedFiles(j, root) &&
+      !hasForeignPreview(j, root)
+    ) {
+      j.input.files = new DataTransfer().files;
+      j.input.dispatchEvent(new Event("input", { bubbles: true }));
+      j.input.dispatchEvent(new Event("change", { bubbles: true }));
+      result.cleanedFiles = !j.input.files.length;
+    }
+    result.leftover = hasDraft(e);
+    return result;
+  }
+  function releaseJob(clean = true) {
+    const prev = job;
+    job = null;
+    if (clean && prev) return cleanupComposer(prev);
+    return { cleanedText: false, cleanedFiles: false, leftover: false };
+  }
+  function pruneJob(allowConfirmed = false) {
+    if (!job) return;
+    if (job.clicked) {
+      if ((allowConfirmed && isJobConfirmed(job)) || jobExpired(job)) {
+        releaseJob(false);
+      }
+      return;
+    }
+    if (
+      jobExpired(job) ||
+      !job.editor?.isConnected ||
+      !sameContext(job, job.editor)
+    ) {
+      releaseJob(true);
+    }
+  }
   function prepare(req) {
+    pruneJob(true);
     const editor = composer();
     if (!editor) return ambiguous ? "ambiguous" : "wait";
     if (job) return "busy";
@@ -603,6 +887,7 @@
       return "changed";
     if (hasDraft(editor)) return "draft";
     if (approvals().length) return "approval";
+    const now = Date.now();
     job = {
       id: req.id,
       ...anchor(editor),
@@ -610,6 +895,11 @@
       files: [],
       chunks: [],
       clicked: false,
+      confirmed: false,
+      filledText: false,
+      filledFiles: false,
+      at: now,
+      touched: now,
     };
     return "ok";
   }
@@ -623,7 +913,7 @@
       !same(req.nonce, nonce)
     )
       return "blocked";
-    if (req.op === "inspect") return inspect();
+    if (req.op === "inspect") return inspect(req);
     if (req.op === "diagnose") {
       const editor = composer();
       return {
@@ -642,23 +932,48 @@
     }
     if (req.op === "snapshot") return snapshot(req);
     if (req.op === "prepare") return prepare(req);
-    if (!job || req.id !== job.id) return "lost";
     if (req.op === "clear") {
-      job = null;
-      return "ok";
+      pruneJob(true);
+      if (!job) return "ok";
+      if (job.clicked) return "busy";
+      if (req.id === job.id || req.force === true) {
+        const res = releaseJob(true);
+        return res.leftover ? "leftover" : "ok";
+      }
+      return "lost";
     }
+    if (job && jobExpired(job)) {
+      const wasClicked = job.clicked;
+      releaseJob(!wasClicked);
+      return req.op === "verify" && wasClicked ? "uncertain" : "lost";
+    }
+    if (!job || req.id !== job.id) return "lost";
+    job.touched = Date.now();
     const e = job.editor;
     if (req.op === "verify") {
-      if (!sameContext(job, e)) return "uncertain";
-      if (newMessage(job, job.text)) {
+      if (!job.clicked) return "invalid";
+      const ctxEditor = e?.isConnected ? e : composer();
+      if (!sameContext(job, ctxEditor)) return "uncertain";
+      if (newMessage(job, job.text, job.files)) {
+        job.confirmed = true;
         acceptIntent();
         return "confirmed";
       }
-      return e.isConnected && !norm(inputText(e)) ? "submitted" : "wait";
+      return "wait";
     }
-    if (job.clicked || !e.isConnected || composer() !== e) return "lost";
-    if (!unchanged(job, e)) return "changed";
-    if (job.edited) return "draft";
+    if (job.clicked) return "lost";
+    if (!e.isConnected || composer() !== e) {
+      releaseJob(false);
+      return "lost";
+    }
+    if (!unchanged(job, e)) {
+      releaseJob(sameContext(job, e));
+      return "changed";
+    }
+    if (job.edited) {
+      releaseJob(false);
+      return "draft";
+    }
     if (req.op === "chunk") {
       job.chunks.push(Uint8Array.from(atob(req.bytes), (c) => c.charCodeAt(0)));
       if (req.name) {
@@ -669,26 +984,37 @@
     }
     const root = scope(e);
     if (req.op === "fill") {
-      if (norm(inputText(e)) || previews(root).length || writing(root))
+      if (norm(inputText(e)) || previews(root).length || writing(root)) {
+        releaseJob(false);
         return "draft";
-      if (all(root, "input[type=file]").some((f) => f.files.length))
+      }
+      if (all(root, "input[type=file]").some((f) => f.files.length)) {
+        releaseJob(false);
         return "draft";
+      }
       if (job.files.length) {
         const dt = new DataTransfer();
         job.files.forEach((file) => dt.items.add(file));
         const inputs = all(root, "input[type=file]").filter(
           (i) => !i.disabled && (job.files.length === 1 || i.multiple),
         );
-        if (inputs.length !== 1) return "attachment";
+        if (inputs.length !== 1) {
+          releaseJob(false);
+          return "attachment";
+        }
         const f = (job.input = inputs[0]);
+        job.filledFiles = true;
         f.files = dt.files;
         f.dispatchEvent(new Event("input", { bubbles: true }));
         f.dispatchEvent(new Event("change", { bubbles: true }));
       }
-      if (!unchanged(job, e) || !e.isConnected || norm(inputText(e)))
+      if (!unchanged(job, e) || !e.isConnected || norm(inputText(e))) {
+        releaseJob(true);
         return "draft";
+      }
       job.text = req.text;
       job.filled = Date.now();
+      job.filledText = true;
       if (e.tagName === "TEXTAREA") {
         Object.getOwnPropertyDescriptor(
           HTMLTextAreaElement.prototype,
@@ -703,10 +1029,14 @@
         );
       } else {
         e.focus();
-        if (
-          !document.execCommand("insertText", false, req.text) &&
-          !norm(inputText(e))
-        ) {
+        let inserted = false;
+        try {
+          mutating = true;
+          inserted = document.execCommand("insertText", false, req.text);
+        } finally {
+          mutating = false;
+        }
+        if (!inserted && !norm(inputText(e))) {
           e.dispatchEvent(
             new InputEvent("beforeinput", {
               data: req.text,
@@ -720,34 +1050,49 @@
       return "ok";
     }
     if (req.op === "send") {
-      if (norm(inputText(e)) !== norm(job.text)) return "draft";
-      if (approvals().length) return "approval";
+      if (norm(inputText(e)) !== norm(job.text)) {
+        releaseJob(false);
+        return "draft";
+      }
+      if (approvals().length) {
+        const res = releaseJob(true);
+        return res.leftover ? "leftover" : "approval";
+      }
       if (
         !job.files.length &&
         (previews(root).length ||
           writing(root) ||
           all(root, "input[type=file]").some((f) => f.files.length))
-      )
+      ) {
+        releaseJob(false);
         return "draft";
+      }
       if (job.files.length) {
         if (
           /failed to upload|upload failed|gagal mengunggah|unggahan gagal/i.test(
             root.innerText,
           )
-        )
-          return "attachment";
+        ) {
+          const res = releaseJob(true);
+          return res.leftover ? "leftover" : "attachment";
+        }
         if (writing(root)) {
           job.filled = Date.now();
           return "wait";
         }
         if (Date.now() - job.filled < 1600) return "wait";
-        if (!attached(root))
-          return Date.now() - job.filled > 6500 ? "attachment" : "wait";
+        if (!attached(root)) {
+          if (Date.now() - job.filled > 6500) {
+            const res = releaseJob(true);
+            return res.leftover ? "leftover" : "attachment";
+          }
+          return "wait";
+        }
       }
       const button = sendControl(e);
       if (!live(button)) return "wait";
       job.clicked = true;
-      remember(e, job.text, job.batch);
+      remember(e, job.text, job.batch, job.files);
       button.click();
       return "clicked";
     }

@@ -364,7 +364,31 @@ const path = require("node:path");
     );
     await menu("home");
     await action("task", 1);
+    assert.equal((await p.locator(".task-detail p").innerText()).length, 0);
+    await action("close");
+    await menu("settings");
+    await action("snippets");
+    await p.evaluate(() =>
+      hubEvent({
+        kind: "snapshot",
+        key: state.accounts[0].key,
+        data: {
+          run: "new-snippet-1",
+          completion: false,
+          state: "done",
+          task: "Anda: " + "isi ".repeat(70),
+        },
+      }),
+    );
+    await menu("home");
+    await action("task", 1);
     assert.equal((await p.locator(".task-detail p").innerText()).length, 279);
+    await action("close");
+    await menu("settings");
+    await action("snippets");
+    await menu("home");
+    await action("task", 1);
+    assert.equal((await p.locator(".task-detail p").innerText()).length, 0);
     await action("close");
     await action("more", 1);
     await action("edit", 1);

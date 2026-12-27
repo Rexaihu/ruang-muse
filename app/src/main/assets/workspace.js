@@ -26,7 +26,7 @@ const outcomes = {
   leftover: "Pengiriman dihentikan. Periksa draf dan lampiran di ruang ini.",
 
   confirmed: "Pesan terlihat di obrolan",
-  submitted: "Diajukan ke Muse · belum terkonfirmasi",
+  submitted: "Hasil belum pasti · cek obrolan sebelum mengulang",
   busy: "Pengiriman sebelumnya masih aktif",
   lost: "Ruang berubah atau ditutup",
   blocked: "Buka muse.ai terlebih dahulu",
@@ -147,6 +147,16 @@ function forgetWork(a) {
   stored();
   save();
 }
+function clearSnippetMemory() {
+  for (const row of work.events) {
+    if (!row.batch) row.text = "";
+  }
+  for (const item of Object.values(work.last)) {
+    if (!item) continue;
+    if (!item.batch) item.text = "";
+    if ("detail" in item) item.detail = "";
+  }
+}
 function observe(a, data) {
   const ids = Array.isArray(data.pending)
     ? data.pending.filter((x) => typeof x === "string").slice(0, 100)
@@ -159,13 +169,25 @@ function observe(a, data) {
   }
   const prior = work.last[a.key];
   const status = ids.length ? "waiting" : data.state;
-  const detail = cleanTask(data.task);
+  const collect = state.snippets === true;
+  const detail = collect ? cleanTask(data.task) : "";
   const batch = asString(data.batch);
-  const text = batch ? "Broadcast atau Skill" : summaryText(detail);
+  const text = batch
+    ? "Broadcast atau Skill"
+    : collect
+      ? summaryText(detail)
+      : "";
   const run = String(data.run || data.serial || "").slice(0, 64);
   if (status) liveTasks.set(a.key, run);
   else liveTasks.delete(a.key);
   if (["waiting", "sent", "done", "working", "failed"].includes(status)) {
+    if (batch) {
+      const match = batches.find((b) => b.id === batch);
+      if (match && match.states[a.id] === "uncertain") {
+        match.states[a.id] = "confirmed";
+        refreshResults();
+      }
+    }
     const same = prior?.text === text && prior?.status === status;
     if (!same || prior.run !== run) {
       const item = logEvent(a, status, text);
@@ -174,7 +196,9 @@ function observe(a, data) {
         ...item,
         run,
         detail:
-          batch || text === "Teks disembunyikan" ? "" : detail.slice(0, 2000),
+          !collect || batch || text === "Teks disembunyikan"
+            ? ""
+            : detail.slice(0, 2000),
       };
     }
     if (
@@ -200,6 +224,7 @@ function refreshResults() {
   if (output) output.innerHTML = deliveries();
 }
 window.hubEvent = (event) => {
+  if (handleFeature13Event(event)) return;
   const a = findByKey(event.key);
   switch (event.kind) {
     case "inspection":
@@ -300,18 +325,17 @@ window.hubEvent = (event) => {
     case "delivery": {
       const batch = batches.find((b) => b.id === event.batch);
       if (!batch || !a) return;
-      const outcome = Object.hasOwn(outcomes, event.status)
+      const rawOutcome = Object.hasOwn(outcomes, event.status)
         ? event.status
         : "invalid";
+      const outcome = rawOutcome === "submitted" ? "uncertain" : rawOutcome;
       batch.states[a.id] = outcome;
       const status =
         outcome === "confirmed"
           ? "confirmed"
-          : outcome === "submitted"
-            ? "sent"
-            : outcome === "uncertain"
-              ? "review"
-              : "failed";
+          : outcome === "uncertain"
+            ? "review"
+            : "failed";
       const t = logEvent(
         a,
         status,
@@ -565,6 +589,12 @@ function linkSkill(i, from, ids) {
   return true;
 }
 function review(job) {
+  if (job.ids.length > MAX_ACCOUNTS) {
+    notice(
+      "Pilih maksimal " + MAX_ACCOUNTS + " akun tujuan per pengiriman.",
+    );
+    return;
+  }
   job.review = crypto.randomUUID();
   job.checks = {};
   confirmation = job;
@@ -655,6 +685,10 @@ function dispatch() {
     job.ids.some((id) => !job.checks[id]?.ticket)
   )
     return notice("Periksa kembali ruang tujuan.");
+  if (job.ids.length > MAX_ACCOUNTS)
+    return notice(
+      "Pilih maksimal " + MAX_ACCOUNTS + " akun tujuan per pengiriman.",
+    );
   const targets = job.ids.map(account);
   if (targets.some((a) => !a) || (job.token && job.token !== draft.token))
     return notice("Tujuan atau lampiran berubah. Tinjau kembali.");
@@ -822,6 +856,7 @@ function workChange(el) {
   return false;
 }
 function workSubmit(form, data) {
+  if (backupAndUpdateSubmit(form, data)) return true;
   if (!["broadcast", "transfer"].includes(form.id)) return false;
   const ids = data.getAll("dest").map(Number);
   if (form.id === "transfer") {
@@ -838,6 +873,11 @@ function workSubmit(form, data) {
     }
     if (!ids.length) {
       form.querySelector(".error").textContent = "Pilih akun tujuan.";
+      return true;
+    }
+    if (ids.length > MAX_ACCOUNTS) {
+      form.querySelector(".error").textContent =
+        "Pilih maksimal " + MAX_ACCOUNTS + " akun tujuan per pengiriman.";
       return true;
     }
     review({
@@ -868,6 +908,11 @@ function workSubmit(form, data) {
       form.querySelector(".error").textContent = reading
         ? "Tunggu lampiran selesai dibaca."
         : "Isi pesan dan pilih akun tujuan.";
+      return true;
+    }
+    if (ids.length > MAX_ACCOUNTS) {
+      form.querySelector(".error").textContent =
+        "Pilih maksimal " + MAX_ACCOUNTS + " akun tujuan per pengiriman.";
       return true;
     }
     review({

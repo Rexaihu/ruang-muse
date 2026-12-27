@@ -39,29 +39,34 @@ final class Documents {
         return new WebChromeClient(){
             @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> result,
                                                       FileChooserParams params){
-                if(request!=0 || !view.isShown() || !Muse.trusted(view)){
-                    result.onReceiveValue(null);
-                    return true;
-                }
-                source=view;
-                callback=result;
-                multiple=params.getMode()==FileChooserParams.MODE_OPEN_MULTIPLE;
-                LinkedHashSet<String> accepts=new LinkedHashSet<>();
-                for (String group:params.getAcceptTypes()) {
-                    if(group==null)continue;
-                    for(String part:group.split(",")){
-                        String mime=part.trim().toLowerCase(Locale.ROOT);
-                        if(mime.startsWith("."))mime=MimeTypeMap.getSingleton().getMimeTypeFromExtension(mime.substring(1));
-                        if(mime!=null && mime.contains("/")) accepts.add(mime);
-                    }
-                }
-                if(params.isCaptureEnabled())activity.toast("Pilih foto atau video yang sudah disimpan.");
-                else if(accepts.isEmpty()&&params.getAcceptTypes().length>0)
-                    activity.toast("Pilih tipe berkas yang didukung Muse.");
-                pick(CHAT,accepts.toArray(new String[0]),multiple);
-                return true;
+                return handleFileChooser(view, result, params);
             }
         };
+    }
+
+    boolean handleFileChooser(WebView view, ValueCallback<Uri[]> result,
+                              WebChromeClient.FileChooserParams params){
+        if(request!=0 || !view.isShown() || !Muse.trusted(view)){
+            result.onReceiveValue(null);
+            return true;
+        }
+        source=view;
+        callback=result;
+        multiple=params.getMode()==WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE;
+        LinkedHashSet<String> accepts=new LinkedHashSet<>();
+        for (String group:params.getAcceptTypes()) {
+            if(group==null)continue;
+            for(String part:group.split(",")){
+                String mime=part.trim().toLowerCase(Locale.ROOT);
+                if(mime.startsWith("."))mime=MimeTypeMap.getSingleton().getMimeTypeFromExtension(mime.substring(1));
+                if(mime!=null && mime.contains("/")) accepts.add(mime);
+            }
+        }
+        if(params.isCaptureEnabled())activity.toast("Pilih foto atau video yang sudah disimpan.");
+        else if(accepts.isEmpty()&&params.getAcceptTypes().length>0)
+            activity.toast("Pilih tipe berkas yang didukung Muse.");
+        pick(CHAT,accepts.toArray(new String[0]),multiple);
+        return true;
     }
     void chooseAvatar(){
         if(request==0 && !reading) pick(AVATAR,new String[]{"image/*"},false);

@@ -2,6 +2,7 @@ const liveTasks = new Map(),
   diagnoses = new Map(),
   notified = new Map();
 let avatarForm = null,
+  stagedAvatar = "",
   focusRoom = 0,
   diagnosticTimeout;
 const photoValid = (name) =>
@@ -10,24 +11,27 @@ const cleanTask = (s) =>
   String(s || "")
     .replace(/^\s*(?:anda|you)\s*:\s*/i, "")
     .trim();
+function dropStagedAvatar() {
+  if (!stagedAvatar) return;
+  const unused = stagedAvatar;
+  stagedAvatar = "";
+  native({ mode: "dropAvatar", name: unused });
+}
 function previewPhoto(name) {
   if (!photoValid(name)) return;
   if (!dialog.open || !avatarForm || avatarForm !== $("#edit"))
     return native({ mode: "dropAvatar", name });
+  if (stagedAvatar && stagedAvatar !== name)
+    native({ mode: "dropAvatar", name: stagedAvatar });
+  stagedAvatar = name;
   const label = avatarForm.querySelector(".photoOption"),
     img = label.querySelector("img");
-  const before = img.getAttribute("src");
-  if (before && before !== name) native({ mode: "dropAvatar", name: before });
   label.hidden = false;
   img.src = name;
   label.querySelector("input").checked = true;
 }
 dialog.addEventListener("close", () => {
-  if (!avatarForm) return;
-  const name = avatarForm
-    .querySelector(".photoOption img")
-    ?.getAttribute("src");
-  if (name) native({ mode: "dropAvatar", name });
+  dropStagedAvatar();
   avatarForm = null;
 });
 function taskLine(a) {
@@ -111,18 +115,29 @@ function diagnostics() {
   );
 }
 function updateAction(act, id) {
+  if (backupAndUpdateAction(act, id)) return true;
   switch (act) {
     case "snippets": {
       state.snippets = !state.snippets;
-      if (!save()) state.snippets = !state.snippets;
-      if (!state.snippets) stored();
+      if (!save()) {
+        state.snippets = !state.snippets;
+      } else if (!state.snippets) {
+        clearSnippetMemory();
+        if (!stored()) {
+          notice(
+            "Cuplikan di memori dihapus, tetapi salinan di penyimpanan belum terhapus.",
+          );
+        }
+      }
       render();
       break;
     }
     case "restore":
       confirmAction(
         "Pulihkan profil lokal?",
-        "Ruang yang masih tersedia akan dicocokkan dengan profil perangkat. Ruang tanpa label perlu dinamai lagi. Periksa akun saat membukanya.",
+        "Ruang yang masih tersedia akan dicocokkan dengan profil perangkat (maksimal " +
+          MAX_ACCOUNTS +
+          " akun). Ruang tanpa label perlu dinamai lagi. Periksa akun saat membukanya.",
         "restoreNow",
         "Pulihkan",
       );
@@ -130,8 +145,13 @@ function updateAction(act, id) {
     case "restoreNow": {
       const found = records(getJSON(() => Ruang.existingProfiles?.()));
       const before = JSON.stringify(state);
+      let skippedLimit = 0;
       for (const { key } of found) {
         if (!/^[0-9a-f-]{36}$/.test(key) || findByKey(key)) continue;
+        if (state.accounts.length >= MAX_ACCOUNTS) {
+          skippedLimit++;
+          continue;
+        }
         const id = state.next++;
         state.accounts.push({
           name: "Profil " + id,
@@ -154,10 +174,20 @@ function updateAction(act, id) {
         break;
       }
       problem("restore", "");
+      if (state.accounts.length <= MAX_ACCOUNTS) problem("accountLimit", "");
       Object.assign(work, readWork());
       batches = work.batches;
       if (migrateActivity) stored();
       go("home");
+      if (skippedLimit > 0) {
+        notice(
+          "Batas maksimal " +
+            MAX_ACCOUNTS +
+            " akun tercapai. " +
+            skippedLimit +
+            " profil lokal lainnya tidak ikut dimuat.",
+        );
+      }
       break;
     }
     case "wipe":
@@ -185,13 +215,23 @@ function updateAction(act, id) {
       else if (state.notifyDone && !canNotify) native({ mode: "alerts" });
       render();
       break;
-    case "wakeAll":
+    case "wakeAll": {
       filter = "all";
-      command(
-        "wakeAll",
-        state.accounts.filter((a) => !a.active),
-      );
+      const sleeping = state.accounts.filter((a) => !a.active);
+      if (!sleeping.length) break;
+      const targets = sleeping.slice(0, MAX_ACCOUNTS);
+      if (sleeping.length > MAX_ACCOUNTS) {
+        notice(
+          "Maksimal " +
+            MAX_ACCOUNTS +
+            " ruang dibangunkan sekaligus (" +
+            (sleeping.length - MAX_ACCOUNTS) +
+            " akun lainnya tidak dibangunkan).",
+        );
+      }
+      command("wakeAll", targets);
       break;
+    }
     case "sleepAll":
       confirmAction(
         "Tidurkan semua ruang?",
@@ -200,13 +240,14 @@ function updateAction(act, id) {
         "Tidurkan",
       );
       break;
-    case "confirmSleep":
+    case "confirmSleep": {
       filter = "all";
-      command(
-        "sleepAll",
-        state.accounts.filter((a) => a.active),
-      );
+      const active = state.accounts.filter((a) => a.active);
+      for (let i = 0; i < active.length; i += MAX_ACCOUNTS) {
+        command("sleepAll", active.slice(i, i + MAX_ACCOUNTS));
+      }
       break;
+    }
     case "retry":
       retryBatch(id);
       break;
@@ -284,6 +325,7 @@ const retryable = new Set([
   "busy",
   "blocked",
   "approval",
+  "attachment",
   "invalid",
   "lost",
 ]);

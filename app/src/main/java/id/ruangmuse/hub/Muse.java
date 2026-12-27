@@ -148,7 +148,7 @@ final class Muse {
             return;
         }
         int epoch=generation;
-        call(v,json("op","inspect"),reply->{
+        call(v,json("op","inspect","idle",!sending(key)),reply->{
             if(paused||epoch!=generation||sessions.get(key)!=v||!review.equals(inspections.get(key)))return;
             if("wait".equals(reply)||"missing".equals(reply)){
                 if("missing".equals(reply))install(v);
@@ -331,30 +331,31 @@ final class Muse {
             attempted=true;
             run("send",json(),status->{
                 if("wait".equals(status)||"draft".equals(status)||"approval".equals(status)
-                    ||"attachment".equals(status)||"blocked".equals(status)||"changed".equals(status)
-                    ||"lost".equals(status))attempted=false;
+                    ||"attachment".equals(status)||"leftover".equals(status)||"blocked".equals(status)
+                    ||"changed".equals(status)||"lost".equals(status))attempted=false;
                 if(status.equals("wait"))main.postDelayed(this::send,650);
                 else if(status.equals("clicked")) {
                     attempted=true;
-                    main.postDelayed(()->verify(6),800);
+                    main.postDelayed(()->verify(14),800);
                 }else end(status);
             });
         }
         void verify(int attempts){
             run("verify",json(),status->{
                 if(status.equals("confirmed"))end(status);
-                else if(attempts>0 && (status.equals("wait")||status.equals("submitted")))
+                else if(attempts>0 && status.equals("wait"))
                     main.postDelayed(()->verify(attempts-1),650);
-                else end(status.equals("submitted")?status:"uncertain");
+                else end("uncertain");
             });
         }
         void end(String status){
             if(!active())return;
             deliveries.remove(key);
             main.removeCallbacks(deadline);
-            if(sessions.get(key)==view&&trusted(view))call(view,json("op","clear","id",id),r->{});
-            if(attempted&&!status.equals("confirmed")&&!status.equals("submitted"))status="uncertain";
-            else if(!attempted&&filled)status="leftover";
+            if(sessions.get(key)==view&&trusted(view))
+                call(view,json("op","clear","id",id,"force","busy".equals(status)),r->{});
+            if(attempted&&!status.equals("confirmed"))status="uncertain";
+            else if(!attempted&&filled&&!"approval".equals(status)&&!"attachment".equals(status))status="leftover";
             report(key,batch,status);
             if(!paused)main.post(Muse.this::pump);
         }

@@ -39,6 +39,21 @@ public final class MainActivity extends Activity {
     private Muse muse;
     private Documents documents;
     private Alerts alerts;
+    private Downloads downloads;
+    private BackupManager backup;
+    private UpdateChecker updater;
+    private static final class TransportEntry {
+        final String key;
+        final Runnable timeout;
+        final AtomicBoolean handled;
+        Runnable blankClose;
+        TransportEntry(String key, Runnable timeout, AtomicBoolean handled) {
+            this.key = key;
+            this.timeout = timeout;
+            this.handled = handled;
+        }
+    }
+    private final Map<WebView,TransportEntry> windowTransports = new LinkedHashMap<>();
     private boolean ready, resumed, darkBars;
     private volatile boolean autoSession;
     private String savedProfiles="[]";
@@ -81,6 +96,9 @@ public final class MainActivity extends Activity {
             savedProfiles=profiles.toString();
         }
         alerts=new Alerts(this);
+        downloads=new Downloads(this,alerts);
+        backup=new BackupManager(this);
+        updater=new UpdateChecker(this);
         muse=new Muse(this,sessions);
         initDashboard();
     }
@@ -201,6 +219,8 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int code,int status,Intent data){
         super.onActivityResult(code,status,data);
+        if (backup!=null && backup.result(code,status,data)) return;
+        if (downloads!=null && downloads.result(code,status,data)) return;
         documents.result(code,status,data);
     }
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
@@ -224,10 +244,14 @@ public final class MainActivity extends Activity {
         decor.setSystemUiVisibility(dark?flags&~mask:flags|mask);
     }
 
+    String currentAppVersion(){
+        try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}
+        catch(android.content.pm.PackageManager.NameNotFoundException ex){return "1.3.1";}
+    }
+
     private final class DashboardApi {
         @JavascriptInterface public String appVersion(){
-            try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}
-            catch(android.content.pm.PackageManager.NameNotFoundException ex){return "1.2.1";}
+            return currentAppVersion();
         }
         @JavascriptInterface public void setDarkBars(boolean dark){
             runOnUiThread(()->{if(darkBars!=dark){darkBars=dark;applyBars(dark);}});
@@ -313,6 +337,26 @@ public final class MainActivity extends Activity {
                         case "pickFiles" -> {documents.choose(false);return;}
                         case "pickSkill" -> {documents.choose(true);return;}
                         case "clearFiles" -> {documents.clear();return;}
+                        case "checkUpdate" -> {updater.check(currentAppVersion());return;}
+                        case "openReleaseUrl" -> {openReleaseUrl(cmd.optString("url",""));return;}
+                        case "exportBackup" -> {
+                            backup.startExport(cmd.getJSONObject("payload"),cmd.optString("password",""),cmd.optJSONObject("meta"),currentAppVersion());
+                            return;
+                        }
+                        case "importBackup" -> {backup.startImport();return;}
+                        case "decryptBackup" -> {
+                            backup.decrypt(cmd.optString("importId",""),cmd.optString("password",""));
+                            return;
+                        }
+                        case "commitBackup" -> {
+                            backup.commit(cmd.optString("importId",""),cmd.optString("strategy",""));
+                            return;
+                        }
+                        case "cancelBackup" -> {backup.cancel();return;}
+                        case "replaceProfiles" -> {
+                            confirmReplaceProfiles(cmd.optJSONArray("keys"),cmd.optJSONArray("avatars"));
+                            return;
+                        }
                     }
                     if ("copy".equals(mode)) {
                         getSystemService(ClipboardManager.class).setPrimaryClip(
@@ -323,6 +367,31 @@ public final class MainActivity extends Activity {
                     JSONArray accounts = cmd.getJSONArray("accounts");
                     List<String> ids = new ArrayList<>();
                     if (accounts.length()==0 || ("monitor".equals(mode)&&accounts.length()>4)) return;
+                    if (accounts.length()>BackupPolicy.MAX_ACCOUNTS) {
+                        toast("Maksimal "+BackupPolicy.MAX_ACCOUNTS+" akun dapat diproses sekaligus.");
+                        int capped = Math.min(accounts.length(), 200);
+                        if ("deliver".equals(mode)) {
+                            String batch = cmd.optString("batch", "");
+                            for (int i=0; i<capped; i++) {
+                                JSONObject a = accounts.optJSONObject(i);
+                                String k = a != null ? a.optString("key", "") : "";
+                                if (k.matches("[0-9a-f-]{36}")) {
+                                    event(Muse.json("kind","delivery","key",k,"batch",batch,"status","invalid"));
+                                }
+                            }
+                        } else if ("inspect".equals(mode)) {
+                            String review = cmd.optString("review", "");
+                            for (int i=0; i<capped; i++) {
+                                JSONObject a = accounts.optJSONObject(i);
+                                String k = a != null ? a.optString("key", "") : "";
+                                if (k.matches("[0-9a-f-]{36}")) {
+                                    event(Muse.json("kind","inspection","key",k,"review",review,
+                                        "data",Muse.json("status","invalid")));
+                                }
+                            }
+                        }
+                        return;
+                    }
                     for (int i=0;i<accounts.length();i++) {
                         JSONObject a = accounts.getJSONObject(i);
                         String key = a.getString("key");
@@ -455,6 +524,10 @@ public final class MainActivity extends Activity {
     }
     private boolean wake(String key) {
         if(sessions.containsKey(key))return true;
+        if(sessions.size()>=BackupPolicy.MAX_ACCOUNTS){
+            toast("Batas maksimal "+BackupPolicy.MAX_ACCOUNTS+" ruang aktif tercapai. Tidurkan ruang lain dulu.");
+            return false;
+        }
         if(memoryLow()){
             toast("Memori perangkat hampir habis. Tidurkan ruang lain dulu.");
             return false;
@@ -473,13 +546,323 @@ public final class MainActivity extends Activity {
             return false;
         }
         configure(remote);
-        remote.setWebViewClient(new SessionClient(key));
-        remote.setWebChromeClient(documents.chrome());
-        remote.setDownloadListener((url,agent,disposition,mime,size)->toast("Unduhan belum didukung."));
+        remote.getSettings().setSupportMultipleWindows(true);
+        final WebView sessionView = remote;
+        SessionClient client = new SessionClient(key);
+        remote.setWebViewClient(client);
+        remote.setWebChromeClient(new SessionChrome(key, client));
+        remote.setDownloadListener((url,agent,disposition,mime,size)->
+            downloads.start(key,sessionView,url,agent,disposition,mime,size));
         sessions.put(key,remote);
         event(Muse.json("kind","session","key",key));
         remote.loadUrl(MUSE);
         return true;
+    }
+
+    boolean isSessionActiveAndVisible(String key, WebView view) {
+        return resumed && !isDestroyed() && !isFinishing()
+            && sessions.get(key) == view && view.isShown();
+    }
+
+    boolean hasSessionView(String key, WebView view) {
+        return !isDestroyed() && !isFinishing() && sessions.get(key) == view;
+    }
+
+    boolean canShowModalDialog() {
+        return resumed && !isDestroyed() && !isFinishing() && external == null;
+    }
+
+    void showModalDialog(AlertDialog prompt, Runnable onDismissExtra) {
+        if (prompt.getWindow() != null) applyScreenPrivacy(prompt.getWindow());
+        external = prompt;
+        prompt.setOnDismissListener(d -> {
+            if (external == prompt) external = null;
+            if (onDismissExtra != null) onDismissExtra.run();
+        });
+        prompt.show();
+    }
+
+    private void confirmReplaceProfiles(JSONArray oldKeys, JSONArray oldAvatars) {
+        List<String> validKeys = new ArrayList<>();
+        if (oldKeys != null) {
+            int limit = Math.min(oldKeys.length(), BackupPolicy.MAX_ACCOUNTS);
+            for (int i = 0; i < limit; i++) {
+                String oldKey = oldKeys.optString(i, "");
+                if (oldKey.matches("[0-9a-f-]{36}") && !validKeys.contains(oldKey)) {
+                    validKeys.add(oldKey);
+                }
+            }
+        }
+        List<String> validAvatars = new ArrayList<>();
+        if (oldAvatars != null) {
+            int limit = Math.min(oldAvatars.length(), BackupPolicy.MAX_ACCOUNTS);
+            String cfg = prefs.getString("config", "");
+            for (int i = 0; i < limit; i++) {
+                String file = oldAvatars.optString(i, "");
+                if (file.matches("avatar-[0-9a-f-]{36}[.]webp") && !cfg.contains(file) && !validAvatars.contains(file)) {
+                    validAvatars.add(file);
+                }
+            }
+        }
+        if (validKeys.isEmpty() && validAvatars.isEmpty()) {
+            sync();
+            return;
+        }
+        if (!canShowModalDialog()) {
+            toast("Selesaikan dialog lain sebelum menghapus profil lokal lama.");
+            return;
+        }
+        StringBuilder msg = new StringBuilder();
+        msg.append("Tutup dan jadwalkan penghapusan ");
+        if (!validKeys.isEmpty()) {
+            msg.append(validKeys.size()).append(" profil sesi lokal lama");
+            if (!validAvatars.isEmpty()) {
+                msg.append(" serta ").append(validAvatars.size()).append(" berkas avatar lama");
+            }
+        } else {
+            msg.append(validAvatars.size()).append(" berkas avatar lama");
+        }
+        msg.append("? Daftar akun baru hasil pemulihan tetap tersimpan.");
+
+        AlertDialog prompt = new AlertDialog.Builder(this)
+            .setTitle("Hapus profil lokal lama?")
+            .setMessage(msg.toString())
+            .setNegativeButton("Batal", null)
+            .setPositiveButton("Hapus Profil Lama", (d, w) -> {
+                generation++;
+                if (!validKeys.isEmpty()) {
+                    Set<String> deletes = pending();
+                    for (String oldKey : validKeys) {
+                        sleep(oldKey);
+                        watched.remove(oldKey);
+                        names.remove(oldKey);
+                        alerts.forget(oldKey);
+                        removeHistory(oldKey);
+                        deletes.add(oldKey);
+                    }
+                    prefs.edit().putStringSet("delete", deletes).commit();
+                    if (supported) cleanProfiles();
+                }
+                if (!validAvatars.isEmpty()) {
+                    String cfgNow = prefs.getString("config", "");
+                    for (String file : validAvatars) {
+                        if (!cfgNow.contains(file)) deleteFile(file);
+                    }
+                }
+                sync();
+            })
+            .create();
+        showModalDialog(prompt, null);
+    }
+
+    private void openReleaseUrl(String rawUrl) {
+        if (!VersionCompare.isSafeReleaseUrl(rawUrl)) {
+            toast("Alamat halaman rilis tidak valid.");
+            return;
+        }
+        if (!canShowModalDialog()) return;
+        Uri uri = Uri.parse(rawUrl);
+        String destination = destinationLabel(uri);
+        AlertDialog prompt = new AlertDialog.Builder(this)
+            .setTitle("Buka halaman rilis?")
+            .setMessage("Buka " + destination + " di browser eksternal untuk melihat detail dan mengunduh pembaruan secara manual?")
+            .setNegativeButton("Batal", null)
+            .setPositiveButton("Buka", (d, w) -> {
+                Intent viewIntent = new Intent(Intent.ACTION_VIEW, uri)
+                    .addCategory(Intent.CATEGORY_BROWSABLE);
+                try {
+                    startActivity(viewIntent);
+                } catch (ActivityNotFoundException ex) {
+                    toast("Browser tidak tersedia untuk membuka halaman rilis.");
+                }
+            })
+            .create();
+        showModalDialog(prompt, null);
+    }
+
+    private void destroyTransport(WebView transport) {
+        if (transport == null) return;
+        TransportEntry entry = windowTransports.remove(transport);
+        if (entry != null) {
+            entry.handled.set(true);
+            main.removeCallbacks(entry.timeout);
+            if (entry.blankClose != null) main.removeCallbacks(entry.blankClose);
+        }
+        try {
+            transport.stopLoading();
+            transport.destroy();
+        } catch (RuntimeException ignored) {}
+    }
+
+    private void clearTransportsFor(String key) {
+        for (Iterator<Map.Entry<WebView,TransportEntry>> it = windowTransports.entrySet().iterator(); it.hasNext(); ) {
+            Map.Entry<WebView,TransportEntry> entry = it.next();
+            if (key == null || key.equals(entry.getValue().key)) {
+                WebView tv = entry.getKey();
+                TransportEntry info = entry.getValue();
+                it.remove();
+                info.handled.set(true);
+                main.removeCallbacks(info.timeout);
+                if (info.blankClose != null) main.removeCallbacks(info.blankClose);
+                try {
+                    tv.stopLoading();
+                    tv.destroy();
+                } catch (RuntimeException ignored) {}
+            }
+        }
+    }
+
+    private final class SessionChrome extends WebChromeClient {
+        private final String key;
+        private final SessionClient client;
+
+        SessionChrome(String key, SessionClient client) {
+            this.key = key;
+            this.client = client;
+        }
+
+        @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> result,
+                                                   FileChooserParams params) {
+            return documents.handleFileChooser(view, result, params);
+        }
+
+        @Override public boolean onCreateWindow(WebView view, boolean isDialog,
+                                                boolean isUserGesture, Message resultMsg) {
+            if (!isUserGesture || resultMsg == null || !(resultMsg.obj instanceof WebView.WebViewTransport)) {
+                return false;
+            }
+            if (!isSessionActiveAndVisible(key, view) || !canShowModalDialog()) return false;
+            if (windowTransports.size() >= 4) {
+                toast("Terlalu banyak jendela baru sekaligus.");
+                return false;
+            }
+            WebView transport = null;
+            try {
+                transport = new WebView(MainActivity.this);
+                if (supported) WebViewCompat.setProfile(transport, "muse_" + key);
+            } catch (RuntimeException ex) {
+                if (transport != null) transport.destroy();
+                toast("Gagal memproses tautan jendela baru.");
+                return false;
+            }
+            WebSettings ts = transport.getSettings();
+            ts.setJavaScriptEnabled(false);
+            ts.setDomStorageEnabled(false);
+            ts.setAllowFileAccess(false);
+            ts.setAllowContentAccess(false);
+            ts.setGeolocationEnabled(false);
+            ts.setSupportMultipleWindows(false);
+            ts.setJavaScriptCanOpenWindowsAutomatically(false);
+            ts.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+            ts.setSafeBrowsingEnabled(true);
+            ts.setBlockNetworkLoads(true);
+            ts.setCacheMode(WebSettings.LOAD_NO_CACHE);
+            ts.setLoadsImagesAutomatically(false);
+
+            final WebView tvRef = transport;
+            final AtomicBoolean handled = new AtomicBoolean(false);
+            final AtomicBoolean sawBlank = new AtomicBoolean(false);
+
+            final Runnable timeout = () -> {
+                if (handled.compareAndSet(false, true)) {
+                    destroyTransport(tvRef);
+                    if (NavigationPolicy.shouldToastTransportTimeout(
+                            sawBlank.get(), isSessionActiveAndVisible(key, view))) {
+                        toast("Tautan jendela baru tidak menyediakan alamat tujuan.");
+                    }
+                }
+            };
+            final TransportEntry entry = new TransportEntry(key, timeout, handled);
+            windowTransports.put(tvRef, entry);
+            main.postDelayed(timeout, 5000);
+
+            tvRef.setWebViewClient(new WebViewClient() {
+                private boolean capture(Uri uri, String method) {
+                    if (uri == null) return false;
+                    if (NavigationPolicy.isAboutBlank(uri.getScheme(), uri.getEncodedSchemeSpecificPart(),
+                            uri.getAuthority(), uri.getHost(), uri.getUserInfo())) {
+                        sawBlank.set(true);
+                        return false;
+                    }
+                    if (handled.compareAndSet(false, true)) {
+                        main.post(() -> {
+                            destroyTransport(tvRef);
+                            if (sessions.get(key) == view && !isDestroyed() && !isFinishing()) {
+                                client.handleNewWindow(view, uri, method);
+                            }
+                        });
+                    }
+                    return true;
+                }
+
+                @Override public boolean shouldOverrideUrlLoading(WebView tv, WebResourceRequest req) {
+                    if (req != null && req.isForMainFrame() && req.getUrl() != null
+                            && capture(req.getUrl(), req.getMethod())) {
+                        tv.stopLoading();
+                    }
+                    return true;
+                }
+
+                @Override public WebResourceResponse shouldInterceptRequest(WebView tv, WebResourceRequest req) {
+                    if (req != null && req.isForMainFrame() && req.getUrl() != null) {
+                        capture(req.getUrl(), req.getMethod());
+                    }
+                    return blockedResponse();
+                }
+
+                @Override public void onPageStarted(WebView tv, String url, android.graphics.Bitmap icon) {
+                    if (url != null && capture(Uri.parse(url), null)) {
+                        tv.stopLoading();
+                    }
+                }
+
+                @Override public void onPageFinished(WebView tv, String url) {
+                    if (url == null || handled.get() || windowTransports.get(tvRef) != entry) return;
+                    Uri uri = Uri.parse(url);
+                    if (NavigationPolicy.isAboutBlank(uri.getScheme(), uri.getEncodedSchemeSpecificPart(),
+                            uri.getAuthority(), uri.getHost(), uri.getUserInfo())) {
+                        sawBlank.set(true);
+                        if (entry.blankClose == null) {
+                            entry.blankClose = () -> {
+                                if (handled.compareAndSet(false, true)) {
+                                    destroyTransport(tvRef);
+                                }
+                            };
+                            main.postDelayed(entry.blankClose, 600);
+                        }
+                    }
+                }
+
+                @Override public void onReceivedError(WebView tv, WebResourceRequest req, WebResourceError err) {
+                    if (req != null && req.isForMainFrame() && req.getUrl() != null
+                            && capture(req.getUrl(), req.getMethod())) {
+                        tv.stopLoading();
+                    }
+                }
+
+                @Override public boolean onRenderProcessGone(WebView tv, RenderProcessGoneDetail detail) {
+                    if (handled.compareAndSet(false, true)) {
+                        main.post(() -> destroyTransport(tvRef));
+                    }
+                    return true;
+                }
+            });
+
+            tvRef.setDownloadListener((url, ua, disp, mime, len) -> {
+                if (url != null && handled.compareAndSet(false, true)) {
+                    main.post(() -> {
+                        destroyTransport(tvRef);
+                        if (isSessionActiveAndVisible(key, view)) {
+                            downloads.start(key, view, url, ua, disp, mime, len);
+                        }
+                    });
+                }
+            });
+
+            ((WebView.WebViewTransport) resultMsg.obj).setWebView(tvRef);
+            resultMsg.sendToTarget();
+            return true;
+        }
     }
 
     private static final class ApprovedNav {
@@ -527,6 +910,13 @@ public final class MainActivity extends Activity {
                 uri.getScheme(), uri.getHost(), uri.getPort(), uri.getUserInfo());
     }
 
+    private static String destinationLabel(Uri uri) {
+        if (uri == null) return "tautan tidak valid";
+        return NavigationPolicy.destinationLabel(
+                uri.getScheme(), uri.getHost(), uri.getPort(), uri.getUserInfo(),
+                uri.getEncodedPath(), uri.getEncodedQuery());
+    }
+
     private final class SessionClient extends WebViewClient {
         final String key;
         private volatile ApprovedNav approved;
@@ -549,13 +939,10 @@ public final class MainActivity extends Activity {
             }
             String accountName = names.get(key);
             if (accountName == null) accountName = "Akun";
-            boolean nonGet = method != null && !"GET".equalsIgnoreCase(method);
+            String destination = destinationLabel(uri);
             // WebView does not expose POST bodies in shouldInterceptRequest, so tapping
             // 'Buka' intentionally opens the destination URL with GET only.
-            String message = nonGet
-                ? accountName + " ingin mengirim formulir (POST) ke " + host
-                    + " dalam sesi akun ini. Jika dibuka, hanya alamat tujuan yang dimuat dengan GET tanpa mengirim data formulir."
-                : accountName + " ingin membuka " + host + " dalam sesi akun ini.";
+            String message = NavigationPolicy.externalNavigationMessage(accountName, destination, method);
             AlertDialog prompt = new AlertDialog.Builder(MainActivity.this)
                 .setTitle("Buka situs lain?")
                 .setMessage(message)
@@ -571,10 +958,66 @@ public final class MainActivity extends Activity {
                         view.loadUrl(uri.toString());
                     }
                 }).create();
-            applyScreenPrivacy(prompt.getWindow());
-            external=prompt;
-            prompt.setOnDismissListener(d->{if(external==prompt)external=null;});
-            prompt.show();
+            showModalDialog(prompt, null);
+        }
+
+        void handleNewWindow(WebView view, Uri uri, String method) {
+            if (isDestroyed() || isFinishing() || sessions.get(key) != view) return;
+            if (uri == null) {
+                if (resumed && view.isShown()) toast("Tautan jendela baru tidak valid.");
+                return;
+            }
+            NavigationPolicy.NewWindowAction action = NavigationPolicy.decideNewWindow(
+                true,
+                isSessionActiveAndVisible(key, view),
+                canShowModalDialog(),
+                uri.getScheme(),
+                uri.getAuthority(),
+                uri.getHost(),
+                uri.getUserInfo(),
+                uri.getEncodedSchemeSpecificPart(),
+                method
+            );
+            switch (action) {
+                case IGNORE -> {
+                    return;
+                }
+                case BLOCK_INSECURE -> {
+                    record(key, hostLabel(uri), false);
+                    if (resumed && view.isShown()) {
+                        toast("Tautan jendela baru diblokir (" + hostLabel(uri) + ").");
+                    }
+                    return;
+                }
+                case BLOCK_RECORD -> {
+                    record(key, hostLabel(uri), false);
+                    if (NavigationPolicy.shouldToastBlockedNewWindow(resumed)) {
+                        toast("Navigasi eksternal diblokir. Lihat Persetujuan.");
+                    }
+                    return;
+                }
+                case CONFIRM_TRUSTED_GET, CONFIRM_TRUSTED_GET_ONLY -> {
+                    String accountName = names.get(key);
+                    if (accountName == null) accountName = "Akun";
+                    String destination = destinationLabel(uri);
+                    String detail = NavigationPolicy.trustedNewWindowMessage(accountName, destination, method);
+                    AlertDialog prompt = new AlertDialog.Builder(MainActivity.this)
+                        .setTitle("Buka tautan di sesi ini?")
+                        .setMessage(detail)
+                        .setNegativeButton("Batal", null)
+                        .setPositiveButton("Buka", (d, n) -> {
+                            if (isSessionActiveAndVisible(key, view)) {
+                                view.loadUrl(uri.toString());
+                            }
+                        }).create();
+                    showModalDialog(prompt, null);
+                    return;
+                }
+                case CONFIRM_EXTERNAL_GET, CONFIRM_EXTERNAL_GET_ONLY -> {
+                    handleExternalMainFrame(view, uri, method, true, false, true);
+                    return;
+                }
+            }
         }
 
         @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
@@ -637,6 +1080,7 @@ public final class MainActivity extends Activity {
 
         @Override public void onPageStarted(WebView v,String url,android.graphics.Bitmap icon) {
             documents.cancel(v);
+            downloads.cancelForWebView(v);
             muse.navigation(key);
             if (url == null || "about:blank".equals(url)) {
                 approved = null;
@@ -677,7 +1121,7 @@ public final class MainActivity extends Activity {
             }
             lastBlocked = null;
             if (decision == NavigationPolicy.Decision.BLOCK_EXTERNAL) {
-                handleExternalMainFrame(v, uri, "GET", false, true, true);
+                handleExternalMainFrame(v, uri, null, false, true, true);
             } else {
                 record(key, hostLabel(uri), false);
                 if (resumed && v.isShown()) {
@@ -701,6 +1145,8 @@ public final class MainActivity extends Activity {
         @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail) {
             if (sessions.remove(key,v)) {
                 documents.cancel(v);
+                downloads.onSessionClosed(key);
+                clearTransportsFor(key);
                 muse.detach(key);
                 detach(v);
                 v.destroy();
@@ -716,8 +1162,10 @@ public final class MainActivity extends Activity {
     }
     private void sleep(String key) {
         WebView v=sessions.remove(key);
+        clearTransportsFor(key);
         if (v==null) return;
         documents.cancel(v);
+        downloads.onSessionClosed(key);
         muse.detach(key);
         flush(v);
         detach(v);
@@ -1008,6 +1456,10 @@ public final class MainActivity extends Activity {
         ready=false;
         main.removeCallbacksAndMessages(null);
         if(external!=null)external.dismiss();
+        clearTransportsFor(null);
+        if(downloads!=null)downloads.close();
+        if(backup!=null)backup.close();
+        if(updater!=null)updater.close();
         muse.close();
         documents.close();
         clearBoard();
