@@ -1,11 +1,40 @@
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
 const path = require("node:path");
 const fs = require("node:fs");
 const adapter = fs.readFileSync(
   path.join(__dirname, "../app/src/main/assets/muse.js"),
   "utf8",
 );
+const newBridge = () => ({
+  slot: "__rm_" + crypto.randomBytes(16).toString("hex"),
+  probe: crypto.randomBytes(16).toString("hex"),
+  proof: crypto.randomBytes(16).toString("hex"),
+  nonce: crypto.randomBytes(32).toString("hex"),
+});
+const installCode = (b) =>
+  `(()=>{"use strict";` +
+  `if(!['https://muse.ai','https://www.muse.ai'].includes(location.origin)||top!==self)return 'origin';` +
+  `const d=Object.getOwnPropertyDescriptor(window,${JSON.stringify(b.slot)});` +
+  `if(d){if(typeof d.value==='function'&&!d.writable&&!d.configurable){` +
+  `try{if(d.value(${JSON.stringify(b.probe)})===${JSON.stringify(b.proof)})return 'ok';}catch(e){}}return 'conflict';}` +
+  `const init=(\n${adapter}\n);` +
+  `return init(${JSON.stringify(b.slot)},${JSON.stringify(b.probe)},${JSON.stringify(b.proof)},${JSON.stringify(b.nonce)})?'ok':'conflict';})()`;
+const callCode = (b, args) => {
+  const value = JSON.stringify({ ...args, nonce: b.nonce })
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+  return (
+    `(()=>{"use strict";` +
+    `if(!['https://muse.ai','https://www.muse.ai'].includes(location.origin)||top!==self)return 'blocked';` +
+    `const d=Object.getOwnPropertyDescriptor(window,${JSON.stringify(b.slot)});` +
+    `if(!d)return 'missing';` +
+    `if(typeof d.value!=='function'||d.writable||d.configurable)return 'blocked';` +
+    `try{if(d.value(${JSON.stringify(b.probe)})!==${JSON.stringify(b.proof)})return 'blocked';` +
+    `return d.value(${value});}catch(e){return 'invalid';}})()`
+  );
+};
 (async () => {
   const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
@@ -35,12 +64,16 @@ const adapter = fs.readFileSync(
     await p.route("**/*", (r) =>
       r.fulfill({ contentType: "text/html", body: html }),
     );
+    let bridge = newBridge();
+    const install = (b = bridge) => p.evaluate(installCode(b));
+    const call = (args, b = bridge) => p.evaluate(callCode(b, args));
     const load = async (host = "muse.ai") => {
+      bridge = newBridge();
       await p.goto("https://" + host + "/");
-      await p.evaluate(adapter);
+      return install(bridge);
     };
     const act = (op, params = {}) =>
-      p.evaluate((req) => window.__ruangMuseV1(req), {
+      call({
         op,
         id: "test",
         ...params,
@@ -50,12 +83,259 @@ const adapter = fs.readFileSync(
       return info.ticket ? act("prepare", { ticket: info.ticket }) : info;
     };
     const snapshot = (enabled = []) => act("snapshot", { enabled });
-    await load("other.example");
+    assert.equal(await load("other.example"), "origin");
     assert.equal(
-      await p.evaluate(() => typeof window.__ruangMuseV1),
+      await p.evaluate((slot) => typeof window[slot], bridge.slot),
       "undefined",
     );
-    await load();
+    assert.equal(await act("diagnose"), "blocked");
+    // Before install on muse.ai, call must return 'missing' so poll/inspect/prepare triggers install.
+    bridge = newBridge();
+    await p.goto("https://muse.ai/");
+    assert.equal(await act("snapshot", { enabled: [] }), "missing");
+    assert.equal(await install(bridge), "ok");
+    // (a) Nonce authentication: missing/wrong/inherited nonce rejected fail-closed with no side effects.
+    assert.equal(
+      await p.evaluate((slot) => window[slot](), bridge.slot),
+      "blocked",
+    );
+    assert.equal(
+      await p.evaluate((slot) => window[slot](null), bridge.slot),
+      "blocked",
+    );
+    assert.equal(
+      await p.evaluate((slot) => window[slot]("wrong-probe"), bridge.slot),
+      "blocked",
+    );
+    assert.equal(
+      await p.evaluate(
+        (slot) => window[slot]({ op: "inspect" }),
+        bridge.slot,
+      ),
+      "blocked",
+    );
+    assert.equal(
+      await p.evaluate(
+        (slot) => window[slot]({ op: "inspect", nonce: "0".repeat(64) }),
+        bridge.slot,
+      ),
+      "blocked",
+    );
+    assert.equal(
+      await p.evaluate(
+        (slot) => window[slot]({ op: "inspect", nonce: "" }),
+        bridge.slot,
+      ),
+      "blocked",
+    );
+    assert.equal(
+      await p.evaluate(
+        ([slot, nonce]) => {
+          const req = Object.create({ nonce });
+          req.op = "inspect";
+          return window[slot](req);
+        },
+        [bridge.slot, bridge.nonce],
+      ),
+      "blocked",
+    );
+    assert.equal(
+      await p.evaluate(
+        ([slot, probe, proof, nonce]) => {
+          const src = Function.prototype.toString.call(window[slot]);
+          return (
+            !src.includes(probe) && !src.includes(proof) && !src.includes(nonce)
+          );
+        },
+        [bridge.slot, bridge.probe, bridge.proof, bridge.nonce],
+      ),
+      true,
+    );
+    // Side-effect check: unauthenticated snapshot must not click auto-approve cards.
+    await p.evaluate(() => {
+      approvals.innerHTML =
+        '<section data-approval-id="sec1" data-status="pending" data-action="get_weather"><h3>Check weather</h3><button>Approve</button><button>Deny</button></section>';
+    });
+    assert.equal(
+      await p.evaluate(
+        (slot) => window[slot]({ op: "snapshot", enabled: ["weather"] }),
+        bridge.slot,
+      ),
+      "blocked",
+    );
+    assert.equal(
+      await p.evaluate(
+        (slot) =>
+          window[slot]({
+            op: "snapshot",
+            enabled: ["weather"],
+            nonce: "f".repeat(64),
+          }),
+        bridge.slot,
+      ),
+      "blocked",
+    );
+    assert.equal(await p.evaluate(() => clicks), 0);
+    await p.evaluate(() => (approvals.innerHTML = ""));
+    // Side-effect check: unauthenticated prepare/clear/fill must not consume ticket or clear active job.
+    const authReviewed = await act("inspect");
+    assert.equal(typeof authReviewed.ticket, "string");
+    assert.equal(
+      await p.evaluate(
+        ([slot, ticket]) =>
+          window[slot]({ op: "prepare", id: "evil", ticket }),
+        [bridge.slot, authReviewed.ticket],
+      ),
+      "blocked",
+    );
+    assert.equal(
+      await act("prepare", { ticket: authReviewed.ticket }),
+      "ok",
+    );
+    assert.equal(
+      await p.evaluate(
+        (slot) =>
+          window[slot]({ op: "clear", id: "test", nonce: "bad" }),
+        bridge.slot,
+      ),
+      "blocked",
+    );
+    assert.equal(
+      await p.evaluate(
+        (slot) =>
+          window[slot]({
+            op: "fill",
+            id: "test",
+            text: "unauthorized",
+            nonce: "bad",
+          }),
+        bridge.slot,
+      ),
+      "blocked",
+    );
+    assert.equal(await p.inputValue("textarea"), "");
+    // Re-installation on the same page must succeed without errors or resetting active job.
+    assert.equal(await install(bridge), "ok");
+    assert.equal(await act("clear"), "ok");
+    // (b) Global property must be non-writable, non-configurable, non-enumerable, and not __ruangMuseV1.
+    const propCheck = await p.evaluate((slot) => {
+      const desc = Object.getOwnPropertyDescriptor(window, slot);
+      const orig = window[slot];
+      window[slot] = () => "tampered";
+      const nonStrictUnchanged = window[slot] === orig;
+      let strictThrew = false;
+      try {
+        (() => {
+          "use strict";
+          window[slot] = () => "tampered";
+        })();
+      } catch (e) {
+        strictThrew = e instanceof TypeError;
+      }
+      const deleted = delete window[slot];
+      let redefineThrew = false;
+      try {
+        Object.defineProperty(window, slot, { value: () => "tampered" });
+      } catch (e) {
+        redefineThrew = e instanceof TypeError;
+      }
+      return {
+        oldGlobalUndefined: typeof window.__ruangMuseV1 === "undefined",
+        writable: desc.writable,
+        configurable: desc.configurable,
+        enumerable: desc.enumerable,
+        nonStrictUnchanged,
+        strictThrew,
+        deleted,
+        redefineThrew,
+        stillOriginal: window[slot] === orig,
+      };
+    }, bridge.slot);
+    assert.deepEqual(propCheck, {
+      oldGlobalUndefined: true,
+      writable: false,
+      configurable: false,
+      enumerable: false,
+      nonStrictUnchanged: true,
+      strictThrew: true,
+      deleted: false,
+      redefineThrew: true,
+      stillOriginal: true,
+    });
+    // (c1) Pre-planted fake window.__ruangMuseV1 must never receive nonce or requests.
+    bridge = newBridge();
+    await p.goto("https://muse.ai/");
+    await p.evaluate(() => {
+      window.stolenOld = [];
+      Object.defineProperty(window, "__ruangMuseV1", {
+        value: (req) => {
+          window.stolenOld.push(req);
+          return "confirmed";
+        },
+        writable: false,
+        configurable: false,
+      });
+    });
+    assert.equal(await install(bridge), "ok");
+    assert.equal((await act("diagnose")).composer, true);
+    assert.deepEqual(await p.evaluate(() => window.stolenOld), []);
+    // (c2) Pre-planted writable fake at target slot: install fails closed, call never invokes fake.
+    bridge = newBridge();
+    await p.goto("https://muse.ai/");
+    await p.evaluate((slot) => {
+      window.stolenWritable = [];
+      window[slot] = (req) => {
+        window.stolenWritable.push(req);
+        return "confirmed";
+      };
+    }, bridge.slot);
+    assert.equal(await install(bridge), "conflict");
+    assert.equal(await act("fill", { text: "secret-payload" }), "blocked");
+    assert.deepEqual(await p.evaluate(() => window.stolenWritable), []);
+    // (c3) Pre-planted non-writable/non-configurable fake at target slot: fails closed, nonce & payload never leaked.
+    bridge = newBridge();
+    await p.goto("https://muse.ai/");
+    await p.evaluate((slot) => {
+      window.stolenLocked = [];
+      Object.defineProperty(window, slot, {
+        value: (req) => {
+          window.stolenLocked.push(req);
+          return "confirmed";
+        },
+        writable: false,
+        configurable: false,
+      });
+    }, bridge.slot);
+    assert.equal(await install(bridge), "conflict");
+    assert.equal(await act("fill", { text: "secret-payload" }), "blocked");
+    const lockedCalls = await p.evaluate(() => window.stolenLocked);
+    assert(
+      lockedCalls.every(
+        (arg) =>
+          typeof arg === "string" &&
+          arg !== bridge.nonce &&
+          arg !== bridge.proof &&
+          !arg.includes("secret-payload"),
+      ),
+    );
+    // (c4) Pre-planted getter trap at target slot: never even triggers getter.
+    bridge = newBridge();
+    await p.goto("https://muse.ai/");
+    await p.evaluate((slot) => {
+      window.getterHits = 0;
+      Object.defineProperty(window, slot, {
+        get() {
+          window.getterHits++;
+          return () => "confirmed";
+        },
+        configurable: false,
+      });
+    }, bridge.slot);
+    assert.equal(await install(bridge), "conflict");
+    assert.equal(await act("inspect"), "blocked");
+    assert.equal(await p.evaluate(() => window.getterHits), 0);
+    // Reload clean page for full functional fixture suite.
+    assert.equal(await load(), "ok");
     await p.evaluate(
       () =>
         (conversation.innerHTML =

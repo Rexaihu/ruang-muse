@@ -1,7 +1,8 @@
 // Pemeriksaan fungsional lokal Ruang Muse 1.2. Semua halaman dicegat.
 // Tidak ada data akun nyata, jaringan, login, atau pengiriman ke layanan.
 const fs = require("node:fs"),
-  path = require("node:path");
+  path = require("node:path"),
+  crypto = require("node:crypto");
 const assert = require("node:assert/strict");
 const { chromium } = require("playwright");
 const root = path.resolve(process.argv[2] || path.join(__dirname, ".."));
@@ -52,7 +53,14 @@ const template = `<!doctype html><meta charset="utf-8">
       p.setDefaultTimeout(5000);
       p.on("pageerror", (e) => errors.push(e.message));
     }
+    let bridge;
     async function reset() {
+      bridge = {
+        slot: "__rm_" + crypto.randomBytes(16).toString("hex"),
+        probe: crypto.randomBytes(16).toString("hex"),
+        proof: crypto.randomBytes(16).toString("hex"),
+        nonce: crypto.randomBytes(32).toString("hex"),
+      };
       await chat.goto("https://muse.ai/chat/a");
       await chat.evaluate(() => {
         const input = document.querySelector("input");
@@ -72,14 +80,16 @@ const template = `<!doctype html><meta charset="utf-8">
           });
         });
       });
-      await chat.evaluate(adapter);
+      const installed = await chat.evaluate(
+        `((init)=>init(${JSON.stringify(bridge.slot)},${JSON.stringify(bridge.probe)},${JSON.stringify(bridge.proof)},${JSON.stringify(bridge.nonce)}))(\n${adapter}\n)`,
+      );
+      assert.equal(installed, true);
     }
     const op = (op, params = {}) =>
-      chat.evaluate((x) => window.__ruangMuseV1(x), {
-        id: "job",
-        op,
-        ...params,
-      });
+      chat.evaluate(
+        ([slot, req]) => window[slot](req),
+        [bridge.slot, { id: "job", op, nonce: bridge.nonce, ...params }],
+      );
     const msg = "Susun jadwal";
     async function start(file = false) {
       await reset();
