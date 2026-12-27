@@ -1,7 +1,32 @@
 // Runs in a Muse document only. It has no Android bridge and never reads login fields.
-(() => {
+((slot, probe, proof, nonce) => {
+  "use strict";
   const origins = ["https://muse.ai", "https://www.muse.ai"];
-  if (!origins.includes(location.origin) || top !== self) return;
+  if (!origins.includes(location.origin) || top !== self) return false;
+  if (
+    typeof slot !== "string" ||
+    !/^__rm_[0-9a-f]{32,}$/.test(slot) ||
+    typeof probe !== "string" ||
+    !/^[0-9a-f]{32,}$/.test(probe) ||
+    typeof proof !== "string" ||
+    !/^[0-9a-f]{32,}$/.test(proof) ||
+    typeof nonce !== "string" ||
+    !/^[0-9a-f]{32,}$/.test(nonce)
+  )
+    return false;
+  const hasOwn = Object.prototype.hasOwnProperty;
+  if (hasOwn.call(window, slot)) return false;
+  const same = (a, b) => {
+    if (
+      typeof a !== "string" ||
+      typeof b !== "string" ||
+      a.length !== b.length
+    )
+      return false;
+    let diff = 0;
+    for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+    return diff === 0;
+  };
   const all = (root, sel) => Array.from(root.querySelectorAll(sel));
   const visible = (e) =>
     !!e &&
@@ -590,6 +615,14 @@
   }
   function dispatch(req) {
     if (!origins.includes(location.origin) || top !== self) return "blocked";
+    if (typeof req === "string" && same(req, probe)) return proof;
+    if (
+      !req ||
+      typeof req !== "object" ||
+      !hasOwn.call(req, "nonce") ||
+      !same(req.nonce, nonce)
+    )
+      return "blocked";
     if (req.op === "inspect") return inspect();
     if (req.op === "diagnose") {
       const editor = composer();
@@ -720,5 +753,15 @@
     }
     return "invalid";
   }
-  window.__ruangMuseV1 = dispatch;
-})();
+  try {
+    Object.defineProperty(window, slot, {
+      value: dispatch,
+      writable: false,
+      configurable: false,
+      enumerable: false,
+    });
+    return true;
+  } catch (e) {
+    return false;
+  }
+})
