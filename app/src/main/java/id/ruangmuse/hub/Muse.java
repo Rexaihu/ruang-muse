@@ -4,13 +4,23 @@ import android.net.Uri;
 import android.os.*;
 import android.webkit.*;
 import java.io.*;
+import java.security.SecureRandom;
 import java.util.*;
 import java.util.function.Consumer;
 import org.json.*;
 
 final class Muse {
+    private static final SecureRandom RANDOM = new SecureRandom();
+    private static final class Bridge {
+        final String slot = "__rm_" + randomHex(16);
+        final String probe = randomHex(16);
+        final String proof = randomHex(16);
+        final String nonce = randomHex(32);
+        boolean compromised;
+    }
     private final MainActivity activity;
     private final Map<String,WebView> sessions;
+    private final Map<WebView,Bridge> bridges = new WeakHashMap<>();
     private final Map<String,Delivery> deliveries=new LinkedHashMap<>();
     private final Map<String,String> snapshots=new HashMap<>();
     private final Handler main=new Handler(Looper.getMainLooper());
@@ -39,14 +49,46 @@ final class Muse {
         }catch(IOException ex){throw new IllegalStateException(ex);}
 
     }
+    private static String randomHex(int bytes) {
+        byte[] raw = new byte[bytes];
+        RANDOM.nextBytes(raw);
+        StringBuilder hex = new StringBuilder(bytes * 2);
+        for (byte b : raw) {
+            hex.append(Character.forDigit((b >>> 4) & 0xf, 16));
+            hex.append(Character.forDigit(b & 0xf, 16));
+        }
+        return hex.toString();
+    }
     static boolean trusted(WebView view){
         if(view==null||view.getUrl()==null)return false;
         Uri uri=Uri.parse(view.getUrl());
-        return "https".equals(uri.getScheme()) && ("muse.ai".equals(uri.getAuthority())||"www.muse.ai".equals(uri.getAuthority()));
+        return NavigationPolicy.isTrustedOrigin(uri.getScheme(),uri.getAuthority(),uri.getUserInfo());
     }
     void install(WebView view){
-        if(trusted(view))view.evaluateJavascript(
-            "if(!window.__ruangMuseV1){"+script+";}",null);
+        if(!trusted(view))return;
+        Bridge bridge=bridges.get(view);
+        if(bridge==null){
+            bridge=new Bridge();
+            bridges.put(view,bridge);
+        }
+        if(bridge.compromised)return;
+        final Bridge current=bridge;
+        String slot=JSONObject.quote(current.slot);
+        String probe=JSONObject.quote(current.probe);
+        String proof=JSONObject.quote(current.proof);
+        String nonce=JSONObject.quote(current.nonce);
+        // Use a per-page random global property and probe/proof ownership verification
+        // so pre-planted page globals never receive the nonce or request payload.
+        String code="(()=>{\"use strict\";"+
+            "if(!['https://muse.ai','https://www.muse.ai'].includes(location.origin)||top!==self)return 'origin';"+
+            "const d=Object.getOwnPropertyDescriptor(window,"+slot+");"+
+            "if(d){if(typeof d.value==='function'&&!d.writable&&!d.configurable){"+
+            "try{if(d.value("+probe+")==="+proof+")return 'ok';}catch(e){}}return 'conflict';}"+
+            "const init=(\n"+script+"\n);"+
+            "return init("+slot+","+probe+","+proof+","+nonce+")?'ok':'conflict';})()";
+        view.evaluateJavascript(code,raw->{
+            if("\"conflict\"".equals(raw))current.compromised=true;
+        });
     }
     void resume(){
         if(stopped||!paused)return;
@@ -66,6 +108,7 @@ final class Muse {
         stopped=true;
         main.removeCallbacksAndMessages(null);
         deliveries.clear();
+        bridges.clear();
     }
     private void invalidate(String key){
         snapshots.remove(key);
@@ -74,11 +117,14 @@ final class Muse {
         if(d!=null)d.end("changed");
     }
     void navigation(String key){
+        WebView v=sessions.get(key);
+        if(v!=null)bridges.remove(v);
         invalidate(key);
         activity.event(json("kind","paused","key",key));
     }
     void detach(String key){
         inspections.remove(key);
+        bridges.keySet().retainAll(sessions.values());
         invalidate(key);
     }
     void cancelInspection(){
@@ -162,9 +208,31 @@ final class Muse {
 
     private void call(WebView view,JSONObject args,Consumer<Object> done){
         if(!trusted(view)){done.accept("blocked");return;}
-        String value=args.toString().replace("\u2028","\\u2028").replace("\u2029","\\u2029");
-        String code="(()=>{if(!['https://muse.ai','https://www.muse.ai'].includes(location.origin))return 'blocked';"+
-            "try{return window.__ruangMuseV1?window.__ruangMuseV1("+value+"):'missing'}catch(e){return 'invalid'}})()";
+        Bridge bridge=bridges.get(view);
+        if(bridge==null){done.accept("missing");return;}
+        if(bridge.compromised){done.accept("blocked");return;}
+        JSONObject payload=new JSONObject();
+        try{
+            for(Iterator<String> it=args.keys();it.hasNext();){
+                String k=it.next();
+                payload.put(k,args.get(k));
+            }
+            payload.put("nonce",bridge.nonce);
+        }catch(JSONException e){
+            done.accept("invalid");
+            return;
+        }
+        String value=payload.toString().replace("\u2028","\\u2028").replace("\u2029","\\u2029");
+        String slot=JSONObject.quote(bridge.slot);
+        String probe=JSONObject.quote(bridge.probe);
+        String proof=JSONObject.quote(bridge.proof);
+        String code="(()=>{\"use strict\";"+
+            "if(!['https://muse.ai','https://www.muse.ai'].includes(location.origin)||top!==self)return 'blocked';"+
+            "const d=Object.getOwnPropertyDescriptor(window,"+slot+");"+
+            "if(!d)return 'missing';"+
+            "if(typeof d.value!=='function'||d.writable||d.configurable)return 'blocked';"+
+            "try{if(d.value("+probe+")!=="+proof+")return 'blocked';"+
+            "return d.value("+value+");}catch(e){return 'invalid';}})()";
         view.evaluateJavascript(code,raw->{
             Object data;
             try{ data=new JSONTokener(raw==null?"null":raw).nextValue(); }

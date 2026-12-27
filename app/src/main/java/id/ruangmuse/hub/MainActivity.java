@@ -19,6 +19,7 @@ import androidx.webkit.WebViewFeature;
 import org.json.*;
 import java.io.*;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class MainActivity extends Activity {
     private static final String LOCAL = "https://appassets.androidplatform.net/";
@@ -226,7 +227,7 @@ public final class MainActivity extends Activity {
     private final class DashboardApi {
         @JavascriptInterface public String appVersion(){
             try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}
-            catch(android.content.pm.PackageManager.NameNotFoundException ex){return "1.2";}
+            catch(android.content.pm.PackageManager.NameNotFoundException ex){return "1.2.1";}
         }
         @JavascriptInterface public void setDarkBars(boolean dark){
             runOnUiThread(()->{if(darkBars!=dark){darkBars=dark;applyBars(dark);}});
@@ -481,28 +482,91 @@ public final class MainActivity extends Activity {
         return true;
     }
 
+    private static final class ApprovedNav {
+        final String canonicalUrl;
+        final long expiresAt;
+        final AtomicBoolean interceptUsed = new AtomicBoolean(false);
+        ApprovedNav(String canonicalUrl, long expiresAt) {
+            this.canonicalUrl = canonicalUrl;
+            this.expiresAt = expiresAt;
+        }
+    }
+
+    private static final class BlockedNav {
+        final String marker;
+        final long expiresAt;
+        BlockedNav(String marker, long expiresAt) {
+            this.marker = marker;
+            this.expiresAt = expiresAt;
+        }
+    }
+
+    private static WebResourceResponse blockedResponse() {
+        return new WebResourceResponse("text/plain", "UTF-8", 403, "Blocked",
+                Collections.emptyMap(), new ByteArrayInputStream(new byte[0]));
+    }
+
+    private static NavigationPolicy.Decision decideUri(boolean isMainFrame, Uri uri) {
+        if (uri == null) {
+            return isMainFrame ? NavigationPolicy.Decision.BLOCK_INSECURE : NavigationPolicy.Decision.BLOCK_SILENT;
+        }
+        return NavigationPolicy.decide(
+                isMainFrame, uri.getScheme(), uri.getAuthority(), uri.getHost(),
+                uri.getUserInfo(), uri.getEncodedSchemeSpecificPart());
+    }
+
+    private static String canonicalUrl(Uri uri) {
+        if (uri == null) return null;
+        return NavigationPolicy.canonicalUrl(
+                uri.getScheme(), uri.getAuthority(), uri.getEncodedPath(), uri.getEncodedQuery());
+    }
+
+    private static String hostLabel(Uri uri) {
+        if (uri == null) return "tautan tidak valid";
+        return NavigationPolicy.hostLabel(
+                uri.getScheme(), uri.getHost(), uri.getPort(), uri.getUserInfo());
+    }
+
     private final class SessionClient extends WebViewClient {
         final String key;
+        private volatile ApprovedNav approved;
+        private volatile BlockedNav lastBlocked;
         SessionClient(String key) { this.key=key; }
-        @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
-            Uri uri=req.getUrl();
-            if (!"https".equals(uri.getScheme()) || uri.getHost()==null || uri.getUserInfo()!=null) return true;
-            if (!req.isForMainFrame()) return false;
-            String host=uri.getHost().toLowerCase(Locale.ROOT);
-            if ("muse.ai".equals(uri.getAuthority()) || "www.muse.ai".equals(uri.getAuthority())) return false;
-            if(!resumed||external!=null||isFinishing())return true;
-            if (!view.isShown() || !req.hasGesture() && !req.isRedirect()) {
-                record(key,host,false);
-                toast("Navigasi eksternal diblokir. Lihat Persetujuan.");
-                return true;
+
+        private void handleExternalMainFrame(WebView view, Uri uri, String method,
+                                             boolean hasGesture, boolean isRedirect,
+                                             boolean recordWhenBusy) {
+            if (isDestroyed() || isFinishing() || sessions.get(key) != view) return;
+            String host = hostLabel(uri);
+            if (!resumed || external != null) {
+                if (recordWhenBusy) record(key, host, false);
+                return;
             }
+            if (!view.isShown() || (!hasGesture && !isRedirect)) {
+                record(key, host, false);
+                toast("Navigasi eksternal diblokir. Lihat Persetujuan.");
+                return;
+            }
+            String accountName = names.get(key);
+            if (accountName == null) accountName = "Akun";
+            boolean nonGet = method != null && !"GET".equalsIgnoreCase(method);
+            // WebView does not expose POST bodies in shouldInterceptRequest, so tapping
+            // 'Buka' intentionally opens the destination URL with GET only.
+            String message = nonGet
+                ? accountName + " ingin mengirim formulir (POST) ke " + host
+                    + " dalam sesi akun ini. Jika dibuka, hanya alamat tujuan yang dimuat dengan GET tanpa mengirim data formulir."
+                : accountName + " ingin membuka " + host + " dalam sesi akun ini.";
             AlertDialog prompt = new AlertDialog.Builder(MainActivity.this)
                 .setTitle("Buka situs lain?")
-                .setMessage(names.get(key)+" ingin membuka "+host+" dalam sesi akun ini.")
+                .setMessage(message)
                 .setNegativeButton("Tolak",(d,n)->record(key,host,false))
                 .setOnCancelListener(d->record(key,host,false))
                 .setPositiveButton("Buka",(d,n)->{
                     if (sessions.get(key)==view && resumed && view.isShown()) {
+                        String canonical = canonicalUrl(uri);
+                        approved = canonical == null ? null
+                            : new ApprovedNav(canonical, SystemClock.uptimeMillis() + 15000L);
+                        lastBlocked = null;
                         record(key,host,true);
                         view.loadUrl(uri.toString());
                     }
@@ -511,12 +575,115 @@ public final class MainActivity extends Activity {
             external=prompt;
             prompt.setOnDismissListener(d->{if(external==prompt)external=null;});
             prompt.show();
+        }
+
+        @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
+            if (req == null) return true;
+            Uri uri = req.getUrl();
+            NavigationPolicy.Decision decision = decideUri(req.isForMainFrame(), uri);
+            if (decision == NavigationPolicy.Decision.ALLOW) return false;
+            // Explicit subframe policy: HTTPS subframes (auth/captcha) and local
+            // data/blob/about:blank subframes pass via ALLOW above; other non-HTTPS
+            // schemes (http, file, javascript, intent, etc.) and userinfo subframes
+            // are blocked silently without dialog.
+            if (decision != NavigationPolicy.Decision.BLOCK_EXTERNAL) return true;
+            handleExternalMainFrame(view, uri, req.getMethod(), req.hasGesture(), req.isRedirect(), false);
             return true;
         }
+
+        @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
+            if (req == null || req.getUrl() == null) return blockedResponse();
+            Uri uri = req.getUrl();
+            boolean mainFrame = req.isForMainFrame();
+            NavigationPolicy.Decision decision = decideUri(mainFrame, uri);
+            if (decision == NavigationPolicy.Decision.ALLOW) return null;
+            if (!mainFrame) {
+                // Explicit subframe/subresource policy: HTTPS subresources (images, scripts,
+                // CSS, fetch/XHR), HTTPS auth/captcha subframes, and data/blob/about:blank
+                // pass via ALLOW above; other non-HTTPS schemes (http, file, javascript,
+                // intent, etc.) and userinfo requests are silently blocked without dialog.
+                return blockedResponse();
+            }
+            String method = req.getMethod();
+            String canonical = canonicalUrl(uri);
+            if (decision == NavigationPolicy.Decision.BLOCK_EXTERNAL) {
+                ApprovedNav nav = approved;
+                if (nav != null
+                    && NavigationPolicy.isApprovedMatch(
+                        nav.canonicalUrl, canonical, method,
+                        SystemClock.uptimeMillis() > nav.expiresAt)
+                    && nav.interceptUsed.compareAndSet(false, true)) {
+                    return null;
+                }
+            }
+            boolean hasGesture = req.hasGesture();
+            boolean isRedirect = req.isRedirect();
+            String marker = canonical != null ? canonical : uri.toString();
+            lastBlocked = new BlockedNav(marker, SystemClock.uptimeMillis() + 2000L);
+            // Callback runs on a non-UI thread: only post UI work to main and never touch view here.
+            main.post(() -> {
+                if (isDestroyed() || isFinishing() || sessions.get(key) != view) return;
+                if (decision == NavigationPolicy.Decision.BLOCK_EXTERNAL) {
+                    handleExternalMainFrame(view, uri, method, hasGesture, isRedirect, true);
+                } else {
+                    record(key, hostLabel(uri), false);
+                    if (resumed && view.isShown()) {
+                        toast("Navigasi eksternal diblokir. Lihat Persetujuan.");
+                    }
+                }
+            });
+            return blockedResponse();
+        }
+
         @Override public void onPageStarted(WebView v,String url,android.graphics.Bitmap icon) {
             documents.cancel(v);
             muse.navigation(key);
-            setAddress(key,url);
+            if (url == null || "about:blank".equals(url)) {
+                approved = null;
+                setAddress(key, url);
+                return;
+            }
+            Uri uri = Uri.parse(url);
+            NavigationPolicy.Decision decision = decideUri(true, uri);
+            if (decision == NavigationPolicy.Decision.ALLOW) {
+                approved = null;
+                lastBlocked = null;
+                setAddress(key, url);
+                return;
+            }
+            String canonical = canonicalUrl(uri);
+            ApprovedNav nav = approved;
+            approved = null;
+            if (decision == NavigationPolicy.Decision.BLOCK_EXTERNAL
+                && nav != null
+                && NavigationPolicy.isApprovedMatch(
+                    nav.canonicalUrl, canonical, "GET",
+                    SystemClock.uptimeMillis() > nav.expiresAt)) {
+                lastBlocked = null;
+                setAddress(key, url);
+                return;
+            }
+            // Guard against main-frame redirects to untrusted destinations that bypassed
+            // shouldInterceptRequest (which only runs for the initial URL of a redirect).
+            v.stopLoading();
+            setAddress(key, v.getUrl());
+            if (sessions.get(key) != v) return;
+            BlockedNav recent = lastBlocked;
+            String marker = canonical != null ? canonical : url;
+            if (recent != null && marker.equals(recent.marker)
+                && SystemClock.uptimeMillis() <= recent.expiresAt) {
+                lastBlocked = null;
+                return;
+            }
+            lastBlocked = null;
+            if (decision == NavigationPolicy.Decision.BLOCK_EXTERNAL) {
+                handleExternalMainFrame(v, uri, "GET", false, true, true);
+            } else {
+                record(key, hostLabel(uri), false);
+                if (resumed && v.isShown()) {
+                    toast("Navigasi eksternal diblokir. Lihat Persetujuan.");
+                }
+            }
         }
         @Override public void onPageFinished(WebView v,String url) {
             setAddress(key,url);
@@ -526,7 +693,10 @@ public final class MainActivity extends Activity {
             }
         }
         @Override public void onReceivedError(WebView v,WebResourceRequest req,WebResourceError err) {
-            if (req.isForMainFrame() && v.isShown()) toast("Gagal memuat halaman. Periksa jaringan lalu muat ulang.");
+            if (req.isForMainFrame()) {
+                approved = null;
+                if (v.isShown()) toast("Gagal memuat halaman. Periksa jaringan lalu muat ulang.");
+            }
         }
         @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail) {
             if (sessions.remove(key,v)) {
