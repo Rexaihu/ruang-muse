@@ -1,0 +1,42 @@
+name: Publish 1.3.1 source
+on:
+  push:
+    paths:
+      - '.github/workflows/publish-131.yml'
+permissions:
+  contents: write
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract source zip
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/src
+          mkdir -p /tmp/src
+          unzip -q ruang-muse-1.3.1-source.zip -d /tmp/src
+          ROOT=/tmp/src
+          if [ ! -f "$ROOT/app/build.gradle" ]; then
+            FOUND=$(find /tmp/src -maxdepth 3 -path '*/app/build.gradle' | head -n 1)
+            test -n "$FOUND"
+            ROOT=$(dirname "$(dirname "$FOUND")")
+          fi
+          grep -Eq "versionName[[:space:]]+['\"]1\.3\.1['\"]" "$ROOT/app/build.gradle"
+          test -f "$ROOT/app/src/main/java/id/ruangmuse/hub/Downloads.java"
+          test -f "$ROOT/app/src/main/assets/backup.js"
+          if find "$ROOT" \( -iname '*.jks' -o -iname '*.keystore' -o -iname '*keypass*' \) | grep -q .; then
+            echo 'Credential file found, aborting'
+            exit 1
+          fi
+          rm -rf "$ROOT/.git"
+          echo 'Files in source zip:'
+          (cd "$ROOT" && find . -type f | sort)
+          cp -a "$ROOT/." .
+          rm -f ruang-muse-1.3.1-source.zip .github/workflows/publish-131.yml
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git status --short
+          git commit -m 'Ruang Muse 1.3.1: unduhan dalam aplikasi, backup/pulihkan, cek update, perbaikan login OTP'
+          git push
