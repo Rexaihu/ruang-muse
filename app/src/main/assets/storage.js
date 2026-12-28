@@ -1,5 +1,5 @@
 // Validate the two stores independently. A damaged log must never hide profiles.
-const appVersion = Ruang.appVersion?.() || "1.3.1";
+const appVersion = Ruang.appVersion?.() || "1.3.2";
 const MAX_ACCOUNTS = 50;
 const isRecord = (v) =>
   v !== null && typeof v === "object" && !Array.isArray(v);
