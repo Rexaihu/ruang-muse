@@ -17,7 +17,10 @@ import android.util.Base64;
 import android.webkit.MimeTypeMap;
 import android.webkit.WebView;
 import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.ConnectException;
@@ -28,6 +31,9 @@ import java.net.URL;
 import java.net.UnknownHostException;
 import java.security.SecureRandom;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.WeakHashMap;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -51,8 +57,11 @@ import org.json.JSONTokener;
  *   (Cookie only on exact same-origin HTTPS; never over HTTP; cross-host strips Cookie;
  *    HTTPS->HTTP downgrade rejected; bounded redirects, timeouts, and 100 MB cap)
  * - data: preflighted O(1) on UI thread and decoded on background executor before dialog
- * - blob: chunked pull over evaluateJavascript (no exposed JavascriptInterface),
- *   race-free finalization and synchronous IS_PENDING cleanup on close
+ * - blob: retained at document start by blobhook.js (so a page revoking the
+ *   object URL right after the click cannot kill the download), then chunked
+ *   pull over evaluateJavascript (no exposed JavascriptInterface), race-free
+ *   finalization and synchronous IS_PENDING cleanup on close; fetch/XHR/canvas
+ *   remain as fallback for blobs the hook never saw
  * - API >= 29 writes to MediaStore.Downloads; API 28 uses SAF ACTION_CREATE_DOCUMENT
  *   without requiring WRITE_EXTERNAL_STORAGE
  */
@@ -76,6 +85,8 @@ final class Downloads {
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final ExecutorService httpIo = Executors.newFixedThreadPool(2);
     private final Map<String, BlobTransfer> activeBlobs = new LinkedHashMap<>();
+    private final Map<WebView, BlobHook> blobHooks = new WeakHashMap<>();
+    private final String blobHookScript;
     private final Set<HttpDownloadTask> activeHttp = Collections.synchronizedSet(new LinkedHashSet<>());
     private final DownloadPolicy.DialogRateLimiter rateLimiter = new DownloadPolicy.DialogRateLimiter();
     private final AtomicBoolean decodingData = new AtomicBoolean(false);
@@ -111,6 +122,68 @@ final class Downloads {
     Downloads(MainActivity activity, Alerts alerts) {
         this.activity = activity;
         this.alerts = alerts;
+        String script = "";
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                activity.getAssets().open("blobhook.js"), "UTF-8"))) {
+            StringBuilder text = new StringBuilder();
+            String line;
+            while ((line = reader.readLine()) != null) text.append(line).append('\n');
+            script = text.toString();
+        } catch (IOException ignored) {
+            // Hook unavailable: blob downloads keep the fetch/XHR/canvas fallback.
+        }
+        blobHookScript = script;
+    }
+
+    /** Per-WebView random slot/token for the document-start blob registry. */
+    private static final class BlobHook {
+        final String slot = "__rm_dl_" + randomHex(16);
+        final String probe = randomHex(16);
+        final String proof = randomHex(16);
+        final String token = randomHex(32);
+    }
+
+    private String blobHookCode(BlobHook hook) {
+        return "(()=>{\"use strict\";"
+            + "if(!['https://muse.ai','https://www.muse.ai'].includes(location.origin)||top!==self)return 'origin';"
+            + "const d=Object.getOwnPropertyDescriptor(window," + JSONObject.quote(hook.slot) + ");"
+            + "if(d){if(typeof d.value==='function'&&!d.writable&&!d.configurable){"
+            + "try{if(d.value(" + JSONObject.quote(hook.probe) + ")===" + JSONObject.quote(hook.proof)
+            + ")return 'ok';}catch(e){}}return 'conflict';}"
+            + "const init=(\n" + blobHookScript + "\n);"
+            + "return init(" + JSONObject.quote(hook.slot) + "," + JSONObject.quote(hook.probe) + ","
+            + JSONObject.quote(hook.proof) + "," + JSONObject.quote(hook.token) + ")?'ok':'conflict';})()";
+    }
+
+    /**
+     * Registers the blob-retention hook for a session WebView before its first
+     * load. Document-start injection runs before page scripts, so even the
+     * first object URL a page mints is retained; where the WebView lacks that
+     * feature, injectBlobHook() re-installs on page start/finish, which still
+     * covers blobs minted by later user clicks.
+     */
+    void installBlobHook(WebView view) {
+        if (view == null || blobHookScript.isEmpty()) return;
+        BlobHook hook = new BlobHook();
+        blobHooks.put(view, hook);
+        try {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                WebViewCompat.addDocumentStartJavaScript(view, blobHookCode(hook),
+                    new HashSet<>(Arrays.asList("https://muse.ai", "https://www.muse.ai")));
+            }
+        } catch (RuntimeException ignored) {
+            // Fallback injection on page start/finish still applies.
+        }
+    }
+
+    /** Idempotent fallback injection for WebViews without document-start. */
+    void injectBlobHook(WebView view) {
+        if (view == null || closed || blobHookScript.isEmpty()) return;
+        BlobHook hook = blobHooks.get(view);
+        if (hook == null) return;
+        try {
+            view.evaluateJavascript(blobHookCode(hook), null);
+        } catch (RuntimeException ignored) {}
     }
 
     void start(String key, WebView view, String url, String userAgent,
@@ -913,6 +986,13 @@ final class Downloads {
             String qTok = JSONObject.quote(token);
             String qUrl = JSONObject.quote(blobUrl);
             int max = DownloadPolicy.MAX_LOCAL_DOWNLOAD_BYTES;
+            BlobHook hook = blobHooks.get(view);
+            String claim = hook == null ? "null"
+                : "(()=>{try{const d=Object.getOwnPropertyDescriptor(window,"
+                    + JSONObject.quote(hook.slot)
+                    + ");if(!d||typeof d.value!=='function'||d.writable||d.configurable)return null;"
+                    + "const b=d.value({op:'claim',t:" + JSONObject.quote(hook.token)
+                    + ",url:" + qUrl + "});return b instanceof Blob?b:null;}catch(e){return null;}})()";
             String code = "(()=>{\"use strict\";"
                 + "if(Object.prototype.hasOwnProperty.call(window," + qSlot + "))return 'conflict';"
                 + "const tok=" + qTok + ";"
@@ -937,7 +1017,11 @@ final class Downloads {
                 + "cv.toBlob(b=>{if(b)res(b);else rej(new Error('canvas kosong'));},'image/png');"
                 + "}catch(e){rej(e);}};"
                 + "im.onerror=()=>rej(new Error('gambar tidak terbaca'));im.src=" + qUrl + ";});"
-                + "viaFetch().catch(()=>viaXhr()).catch(()=>viaImage()).then(b=>{"
+                // Registry first: a blob retained at document start survives
+                // revokeObjectURL and page CSP, the two ways the fallbacks die.
+                + "const claimed=" + claim + ";"
+                + "(claimed?Promise.resolve(claimed)"
+                + ":viaFetch().catch(()=>viaXhr()).catch(()=>viaImage())).then(b=>{"
                 + "if(st==='dead')return;"
                 + "if(!b||b.size<=0){st='empty';return;}"
                 + "if(b.size>" + max + "){size=b.size;st='too_large';return;}"

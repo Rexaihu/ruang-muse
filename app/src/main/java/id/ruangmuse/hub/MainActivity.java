@@ -246,7 +246,7 @@ public final class MainActivity extends Activity {
 
     String currentAppVersion(){
         try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}
-        catch(android.content.pm.PackageManager.NameNotFoundException ex){return "1.3.1";}
+        catch(android.content.pm.PackageManager.NameNotFoundException ex){return "1.3.2";}
     }
 
     private final class DashboardApi {
@@ -553,6 +553,7 @@ public final class MainActivity extends Activity {
         remote.setWebChromeClient(new SessionChrome(key, client));
         remote.setDownloadListener((url,agent,disposition,mime,size)->
             downloads.start(key,sessionView,url,agent,disposition,mime,size));
+        downloads.installBlobHook(remote);
         sessions.put(key,remote);
         event(Muse.json("kind","session","key",key));
         remote.loadUrl(MUSE);
@@ -1081,6 +1082,13 @@ public final class MainActivity extends Activity {
         @Override public void onPageStarted(WebView v,String url,android.graphics.Bitmap icon) {
             documents.cancel(v);
             downloads.cancelForWebView(v);
+            if (url != null) {
+                Uri started = Uri.parse(url);
+                if (NavigationPolicy.isTrustedOrigin(
+                        started.getScheme(), started.getAuthority(), started.getUserInfo())) {
+                    downloads.injectBlobHook(v);
+                }
+            }
             muse.navigation(key);
             if (url == null || "about:blank".equals(url)) {
                 approved = null;
@@ -1132,6 +1140,7 @@ public final class MainActivity extends Activity {
         @Override public void onPageFinished(WebView v,String url) {
             setAddress(key,url);
             if (sessions.get(key)==v) {
+                if (Muse.trusted(v)) downloads.injectBlobHook(v);
                 muse.install(v);
                 flush(v);
             }
