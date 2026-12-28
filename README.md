@@ -125,8 +125,7 @@ node tests/recovery.cjs
 
 Demi kejujuran, berikut hal yang belum dapat dilakukan aplikasi ini:
 
-- **Unduhan belum didukung.** Berkas hasil Muse belum dapat diunduh dari dalam aplikasi; tautan yang membuka jendela baru juga belum berjalan.
-- **Update manual.** Tidak ada pemeriksa update di dalam aplikasi. Versi baru dipasang manual dari halaman Releases.
+- **Unduhan blob dari worker/iframe** masih memakai jalur cadangan dan bisa gagal; unduhan biasa dan gambar hasil Muse didukung sejak 1.3.2. Update diperiksa manual lewat tombol cek update ke GitHub Releases.
 - **Kamera dan mikrofon belum berjalan** di dalam halaman. Lampiran dipilih melalui pemilih berkas Android.
 - **Bergantung pada tampilan muse.ai.** Penanda akun, obrolan, dan kartu izin dibaca dari halaman. Jika situs berubah, pemantauan dan Auto Approve dapat meleset; bila tujuan tidak dapat dipastikan, pengiriman dikunci dan pengguna diarahkan mengirim manual.
 - **Status "Diajukan" belum pasti.** Status itu berarti kolom pesan sudah kosong, bukan bukti pesan diterima. Periksa obrolan sebelum mengulang pengiriman.
