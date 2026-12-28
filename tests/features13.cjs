@@ -79,11 +79,11 @@ const assets = path.resolve(__dirname, "../app/src/main/assets");
 
     await p.goto("https://appassets.androidplatform.net/index.html");
 
-    // 1. Version fallback must be 1.3.1 and UI states effective 5 MB cap + login-session warning
-    assert.equal(await p.evaluate(() => appVersion), "1.3.1");
+    // 1. Version fallback must be 1.3.2 and UI states effective 5 MB cap + login-session warning
+    assert.equal(await p.evaluate(() => appVersion), "1.3.2");
     await p.evaluate(() => go("settings"));
     const settingsText = await p.locator("#content").innerText();
-    assert.match(settingsText, /Ruang Muse 1\.3\.1/);
+    assert.match(settingsText, /Ruang Muse 1\.3\.2/);
     assert.match(settingsText, /Sesi login dan cookie tidak ikut ter-backup/i);
     assert.match(settingsText, /5 MB/);
 

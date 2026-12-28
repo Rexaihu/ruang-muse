@@ -707,7 +707,7 @@ const callCode = (b, args) =>
     });
 
     await dashPage.goto("https://appassets.androidplatform.net/index.html");
-    assert.equal(await dashPage.evaluate(() => appVersion), "1.3.1");
+    assert.equal(await dashPage.evaluate(() => appVersion), "1.3.2");
     assert.equal(await dashPage.evaluate(() => MAX_ACCOUNTS), 50);
 
     // Seed one account with saved custom avatar A
