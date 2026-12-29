@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# Side-by-side test build: distinct package id.ruangmuse.hub.uji2 so it installs
-# next to the private Ruang Muse without touching its accounts. (uji was
-# signed with an ephemeral /tmp key that got wiped; uji2 uses the persisted
-# test key in ruang-muse-private/testkeys so future test builds update in place.)
+# Side-by-side build. Keep test keys outside the distribution archive.
 set -euo pipefail
 umask 077
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -13,9 +10,16 @@ src="$root/app/src/main"
 out="$root/build"
 mkdir -p "$out"
 work=$(mktemp -d "$out/uji.XXXXXX")
+trap 'rm -rf "$work"' EXIT
 cd "$work"
 mkdir classes dex
-unzip -p "$out/webkit-1.12.1.aar" classes.jar > webkit.jar
+aar="${WEBKIT_AAR:-$out/webkit-1.12.1.aar}"
+if [[ ! -f "$aar" ]]; then
+    curl -fsSL 'https://dl.google.com/dl/android/maven2/androidx/webkit/webkit/1.12.1/webkit-1.12.1.aar' -o "$aar"
+fi
+echo "18a0a51ad129e0c8563f031d46c8a7e61169f56ae84e562a0d75686941262111  $aar" | sha256sum -c -
+unzip -p "$aar" classes.jar > webkit.jar
+
 sed -e 's@<manifest @<manifest package="id.ruangmuse.hub.uji2" @' \
     -e 's@android:label="Ruang Muse"@android:label="Ruang Muse Uji"@' \
     -e 's@android:name=".MainActivity"@android:name="id.ruangmuse.hub.MainActivity"@' \
@@ -23,7 +27,7 @@ sed -e 's@<manifest @<manifest package="id.ruangmuse.hub.uji2" @' \
 "$tools/aapt2" compile --dir "$src/res" -o resources.zip
 "$tools/aapt2" link -I "$jar" -A "$src/assets" --manifest AndroidManifest.xml --java . \
   --custom-package id.ruangmuse.hub --min-sdk-version 28 --target-sdk-version 35 \
-  --version-name 1.3.2-uji --version-code 10 -o base.apk resources.zip
+  --version-name 1.4.0-uji --version-code 15 -o base.apk resources.zip
 java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -nowarn -source 17 -target 17 \
   -cp "$jar:webkit.jar" -d classes id/ruangmuse/hub/R.java "$src/java/id/ruangmuse/hub/"*.java
 (cd classes && zip -q -r ../app.jar .)
@@ -38,7 +42,7 @@ if [[ ! -f "$keys/local.jks" ]]; then
     -validity 3650 -storepass:file "$keys/keypass" -dname "CN=Ruang Muse Test Build"
 fi
 "$tools/apksigner" sign --ks "$keys/local.jks" --ks-pass "file:$keys/keypass" \
-  --out "$out/Ruang-Muse-1.3.2-Uji.apk" align.apk
-"$tools/apksigner" verify --verbose "$out/Ruang-Muse-1.3.2-Uji.apk"
-"$tools/aapt2" dump badging "$out/Ruang-Muse-1.3.2-Uji.apk" | head -5
-sha256sum "$out/Ruang-Muse-1.3.2-Uji.apk"
+  --out "$out/Ruang-Muse-1.4.0-Uji.apk" align.apk
+"$tools/apksigner" verify --verbose "$out/Ruang-Muse-1.4.0-Uji.apk"
+"$tools/aapt2" dump badging "$out/Ruang-Muse-1.4.0-Uji.apk" | sed -n '1,5p'
+sha256sum "$out/Ruang-Muse-1.4.0-Uji.apk"
