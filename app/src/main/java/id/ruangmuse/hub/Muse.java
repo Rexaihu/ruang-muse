@@ -23,12 +23,13 @@ final class Muse {
     private final Map<WebView,Bridge> bridges = new WeakHashMap<>();
     private final Map<String,Delivery> deliveries=new LinkedHashMap<>();
     private final Map<String,String> snapshots=new HashMap<>();
+    private final Map<String,String> quotas=new HashMap<>();
+    private final Set<String> quotaRetrying=new HashSet<>();
     private final Handler main=new Handler(Looper.getMainLooper());
     private final String script;
     private boolean stopped, paused=true;
     private int generation, cycle;
     private final Map<String,String> inspections=new HashMap<>(), tickets=new HashMap<>();
-    JSONArray categories=new JSONArray();
 
     static JSONObject json(Object... fields){
         JSONObject out=new JSONObject();
@@ -101,17 +102,22 @@ final class Muse {
         generation++;
         main.removeCallbacksAndMessages(null);
         snapshots.clear();
+        quotas.clear();
+        quotaRetrying.clear();
         cancelInspection();
         for(Delivery d:new ArrayList<>(deliveries.values()))d.end("changed");
     }
     void close(){
         stopped=true;
         main.removeCallbacksAndMessages(null);
+        quotaRetrying.clear();
         deliveries.clear();
         bridges.clear();
     }
     private void invalidate(String key){
         snapshots.remove(key);
+        quotas.remove(key);
+        quotaRetrying.remove(key);
         tickets.remove(key);
         Delivery d=deliveries.get(key);
         if(d!=null)d.end("changed");
@@ -185,8 +191,112 @@ final class Muse {
                     data:json("reason","missing");
                 activity.event(json("kind","diagnostic","key",key,"data",result));
             });
+            pollQuota(key,view,false,2);
         }
     }
+    private static String safeQuotaSource(String raw){
+        if("dom".equals(raw)||"action".equals(raw)||"rest".equals(raw)||"hydrated".equals(raw))return raw;
+        return "";
+    }
+    private static String safeQuotaReason(String raw){
+        if(raw==null||raw.isEmpty()||raw.length()>96)return "";
+        return raw.matches("[a-z0-9, .-]{1,96}")?raw:"";
+    }
+    void requestQuota(String key,boolean force){
+        if(stopped||paused)return;
+        WebView v=sessions.get(key);
+        if(v==null||!trusted(v))return;
+        int epoch=generation;
+        long delay=force?0L:600L;
+        main.postDelayed(()->{
+            if(stopped||paused||epoch!=generation||sessions.get(key)!=v||!trusted(v))return;
+            pollQuota(key,v,force,4);
+        },delay);
+    }
+    void requestQuotaNow(String key){
+        if(stopped||paused||key==null)return;
+        WebView v=sessions.get(key);
+        if(v==null||!trusted(v))return;
+        pollQuota(key,v,false,1);
+    }
+    private void scheduleQuotaRetry(String key,WebView v,boolean force,int retriesLeft,long delayMs,int epoch){
+        if(retriesLeft<=0||!quotaRetrying.add(key))return;
+        main.postDelayed(()->{
+            quotaRetrying.remove(key);
+            if(stopped||paused||epoch!=generation||sessions.get(key)!=v||!trusted(v))return;
+            pollQuota(key,v,force,retriesLeft-1);
+        },delayMs);
+    }
+    private void pollQuota(String key,WebView v,boolean force,int retriesLeft){
+        if(stopped||paused||sessions.get(key)!=v||!trusted(v))return;
+        int epoch=generation;
+        Bridge source=bridges.get(v);
+        call(v,json("op","quota","force",force),reply->{
+            if(stopped||paused||epoch!=generation||sessions.get(key)!=v||!trusted(v))return;
+            if("missing".equals(reply)){
+                install(v);
+                scheduleQuotaRetry(key,v,force,retriesLeft,900,epoch);
+                return;
+            }
+            if(source==null||bridges.get(v)!=source)return;
+            if(!(reply instanceof JSONObject obj)||obj.toString().length()>4096)return;
+            String status=obj.optString("status","");
+            String src=safeQuotaSource(obj.optString("source",""));
+            String reason=safeQuotaReason(obj.optString("reason",""));
+            if("loading".equals(status)){
+                String sig="loading:"+obj.optInt("version",0);
+                if(!sig.equals(quotas.put(key,sig)))
+                    activity.event(json("kind","quota","key",key,"status","loading"));
+                scheduleQuotaRetry(key,v,false,retriesLeft,1500,epoch);
+                return;
+            }
+            if("ok".equals(status)){
+                JSONObject data=obj.optJSONObject("data");
+                if(data==null)return;
+                String sig="ok:"+obj.optInt("version",0)+":"+src+":"+data.toString();
+                if(!sig.equals(quotas.put(key,sig)))
+                    activity.event(json("kind","quota","key",key,"status","ok","source",src,"data",data));
+                return;
+            }
+            if("error".equals(status)||"unauthenticated".equals(status)){
+                String sig=status+":"+obj.optInt("version",0)+":"+reason;
+                if(!sig.equals(quotas.put(key,sig)))
+                    activity.event(json("kind","quota","key",key,"status",status,"reason",reason));
+            }
+        });
+    }
+    // Bulk sleep is destructive for drafts. Require a fresh response from the
+    // same trusted, fully loaded document. Missing or late replies do nothing.
+    void whenIdle(String key, Runnable onIdle) {
+        WebView view = sessions.get(key);
+        Bridge source = bridges.get(view);
+        if (paused || stopped || source == null || sending(key) || !trusted(view)
+                || view.getProgress() < 100 || inspections.containsKey(key)) return;
+        int epoch = generation;
+        long started = SystemClock.elapsedRealtime();
+        call(view, json("op","idleForSleep"), reply -> {
+            if (Boolean.TRUE.equals(reply) && !paused && epoch == generation
+                    && sessions.get(key) == view && bridges.get(view) == source
+                    && trusted(view) && view.getProgress() == 100
+                    && !sending(key) && !inspections.containsKey(key)
+                    && SystemClock.elapsedRealtime() - started < 2000) onIdle.run();
+        });
+    }
+
+    void decide(String key,String ticket,boolean allow){
+        WebView view=sessions.get(key);
+        if(stopped||paused||view==null||!ticket.matches("[0-9a-f-]{36}")){
+            activity.event(json("kind","decision","key",key,"clicked",false));
+            return;
+        }
+        int epoch=generation;
+        call(view,json("op","decide","ticket",ticket,"allow",allow),result->{
+            snapshots.remove(key);
+            boolean clicked=epoch==generation && sessions.get(key)==view && "clicked".equals(result);
+            activity.event(json("kind","decision","key",key,"allow",allow,"clicked",clicked));
+        });
+    }
+
     private void poll(){
         if(stopped||paused)return;
         int epoch=generation;
@@ -194,14 +304,17 @@ final class Muse {
         for(Map.Entry<String,WebView> entry:sessions.entrySet()){
             WebView v=entry.getValue(); String key=entry.getKey();
             if(!trusted(v)||(!all&&!v.isShown()))continue;
-            call(v,json("op","snapshot","enabled",activity.automationAllowed(v)?categories:new JSONArray()),reply->{
-                if(stopped||paused||epoch!=generation||sessions.get(key)!=v)return;
+            Bridge source = bridges.get(v);
+            call(v,json("op","snapshot"),reply->{
+                if(stopped||paused||epoch!=generation||sessions.get(key)!=v
+                        ||bridges.get(v)!=source||!trusted(v))return;
                 if("missing".equals(reply)){install(v);return;}
                 if(!(reply instanceof JSONObject data)||data.toString().length()>16384)return;
                 String snapshot=data.toString();
                 if(!snapshot.equals(snapshots.put(key,snapshot)))
                     activity.event(json("kind","snapshot","key",key,"data",data));
             });
+            if(all||v.isShown())pollQuota(key,v,false,2);
         }
         main.postDelayed(this::poll,3000);
     }

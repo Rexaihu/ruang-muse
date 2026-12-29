@@ -24,6 +24,7 @@ final class Documents {
     private int request;
     private boolean multiple,reading;
     private String selection="";
+    private volatile String fileRequest="";
     private List<Attachment> staged=Collections.emptyList();
 
     static final class Attachment {
@@ -116,7 +117,7 @@ final class Documents {
     }
     void cancel(WebView v){ if(source==v)finishChat(null); }
     void close(){finishChat(null);clear();io.shutdownNow();}
-    void clear(){selection="";staged=Collections.emptyList();}
+    void clear(){fileRequest="";selection="";staged=Collections.emptyList();}
     List<Attachment> take(String token){
         if(token.isEmpty())return Collections.emptyList();
         if(!selection.equals(token))return null;
@@ -140,15 +141,19 @@ final class Documents {
             return;
         }
         if(status!=Activity.RESULT_OK)return;
-        if(code==BROADCAST)clear();
+        if(code==BROADCAST) {
+            clear();
+            fileRequest = UUID.randomUUID().toString();
+        }
+        final String requestId = fileRequest;
+        if(code!=AVATAR) activity.event(Muse.json("kind","reading","skill",code==SKILL,"requestId",requestId));
         if(uris.isEmpty()||invalid){
             if(code==AVATAR)activity.toast("Gambar tidak dapat dibaca.");
-            else activity.event(Muse.json("kind","fileError","skill",code==SKILL,
+            else activity.event(Muse.json("kind","fileError","requestId",requestId,"skill",code==SKILL,
                 "message","Berkas tidak dapat dibaca. Pilih lagi melalui pemilih Android."));
             return;
         }
         reading=true;
-        if(code!=AVATAR) activity.event(Muse.json("kind","reading"));
         io.execute(()->{
             String processing="";
             try{
@@ -184,6 +189,7 @@ final class Documents {
                         if(in==null)throw new IOException();
                         byte[] bytes=new byte[65536];int n;
                         while((n=in.read(bytes))!=-1){
+                            if(code==BROADCAST && !requestId.equals(fileRequest)) throw new InterruptedIOException();
                             total+=n;
                             if(total>(code==SKILL?140000:LIMIT) || Thread.currentThread().isInterrupted())throw new IOException();
                             if(code==SKILL)text.write(bytes,0,n);
@@ -203,19 +209,20 @@ final class Documents {
                 final String body=skill;
                 activity.runOnUiThread(()->{
                     reading=false;
-                    if(activity.isDestroyed())return;
+                    if(activity.isDestroyed() || (code==BROADCAST && !requestId.equals(fileRequest)))return;
                     if(code==SKILL)activity.event(Muse.json("kind","skillFile","text",body));
                     else {
                         selection=UUID.randomUUID().toString();staged=files;
-                        activity.event(Muse.json("kind","files","token",selection,"names",names));
+                        activity.event(Muse.json("kind","files","requestId",requestId,"token",selection,"names",names));
                     }
                 });
             }catch(Exception ex){
                 final String reason=processing.isEmpty()?"":processing.substring(0,Math.min(64,processing.length()))+" · ";
                 activity.runOnUiThread(()->{
                     reading=false;
+                    if(activity.isDestroyed() || (code==BROADCAST && !requestId.equals(fileRequest)))return;
                     if(code==AVATAR){activity.toast("Gambar tidak dapat dibaca. Coba foto lain.");return;}
-                    activity.event(Muse.json("kind","fileError","skill",code==SKILL,"message",code==SKILL?
+                    activity.event(Muse.json("kind","fileError","requestId",requestId,"skill",code==SKILL,"message",code==SKILL?
                         "Pilih .md atau .txt hingga 35.000 karakter.":reason+"Pilihan dibatalkan. Pilih hingga 10 gambar atau dokumen yang tidak kosong, nama berbeda, total 24 MB."));
                 });
             }

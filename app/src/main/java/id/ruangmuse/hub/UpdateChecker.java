@@ -42,7 +42,7 @@ final class UpdateChecker {
     void check(String currentVersion) {
         if (closed) return;
         final String current = (currentVersion == null || currentVersion.trim().isEmpty())
-            ? "1.3.2" : currentVersion.trim();
+            ? "1.4.0" : currentVersion.trim();
         if (!inFlight.compareAndSet(false, true)) return;
 
         long waitMs = cooldown.tryBegin(SystemClock.uptimeMillis());

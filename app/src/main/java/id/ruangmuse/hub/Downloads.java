@@ -590,11 +590,23 @@ final class Downloads {
         return uri;
     }
 
-    private static void markDownloadComplete(ContentResolver resolver, Uri item) {
-        if (Build.VERSION.SDK_INT < 29 || item == null) return;
+    private OutputStream openDestination(ContentResolver resolver, Uri uri, boolean media) throws IOException {
+        try {
+            OutputStream out = media ? resolver.openOutputStream(uri) : resolver.openOutputStream(uri, "wt");
+            if (out == null) throw new IOException("Tidak dapat membuka berkas tujuan.");
+            return out;
+        } catch (IOException | RuntimeException ex) {
+            if (media) deleteQuietly(uri);
+            throw ex;
+        }
+    }
+
+    private static void markDownloadComplete(ContentResolver resolver, Uri item) throws IOException {
+        if (Build.VERSION.SDK_INT < 29 || item == null)
+            throw new IOException("Tujuan MediaStore tidak tersedia.");
         ContentValues done = new ContentValues();
         done.put(MediaStore.Downloads.IS_PENDING, 0);
-        resolver.update(item, done, null, null);
+        DownloadPolicy.requirePublished(resolver.update(item, done, null, null));
     }
 
     private void deleteQuietly(Uri uri) {
@@ -825,13 +837,7 @@ final class Downloads {
             Uri targetUri = isMediaStore
                 ? insertPendingDownload(resolver, filename, mimeType)
                 : safUri;
-            OutputStream out = isMediaStore
-                ? resolver.openOutputStream(targetUri)
-                : resolver.openOutputStream(targetUri, "wt");
-            if (out == null) {
-                if (isMediaStore) deleteQuietly(targetUri);
-                throw new IOException("Tidak dapat membuka berkas tujuan.");
-            }
+            OutputStream out = openDestination(resolver, targetUri, isMediaStore);
             synchronized (this) {
                 if (cancelled || closed) {
                     closeQuietly(out);
@@ -866,6 +872,8 @@ final class Downloads {
                 }
             }
 
+            if (expectedLen >= 0 && totalWritten != expectedLen)
+                throw new IOException("Ukuran berkas yang diterima tidak sesuai.");
             out.flush();
             out.close();
 
@@ -877,7 +885,7 @@ final class Downloads {
                     mediaUri = null;
                     deleteQuietly(toDelete);
                 } else {
-                    if (isMediaStore && mediaUri != null) {
+                    if (isMediaStore) {
                         markDownloadComplete(resolver, mediaUri);
                     }
                     mediaUri = null;
@@ -1165,13 +1173,7 @@ final class Downloads {
                     Uri uri = isMediaStore
                         ? insertPendingDownload(resolver, filename, mimeType)
                         : safUri;
-                    OutputStream out = isMediaStore
-                        ? resolver.openOutputStream(uri)
-                        : resolver.openOutputStream(uri, "wt");
-                    if (out == null) {
-                        if (isMediaStore) deleteQuietly(uri);
-                        throw new IOException("Tidak dapat membuka berkas tujuan.");
-                    }
+                    OutputStream out = openDestination(resolver, uri, isMediaStore);
                     synchronized (this) {
                         if (cancelled || closed) {
                             closeQuietly(out);
@@ -1234,6 +1236,8 @@ final class Downloads {
                         byte[] decoded = Base64.decode(b64, Base64.DEFAULT);
                         synchronized (this) {
                             if (cancelled || closed || stream == null) return;
+                            if (decoded.length != expectedLen || offset + decoded.length > totalSize)
+                                throw new IOException("Ukuran potongan blob tidak sesuai.");
                             if (offset + decoded.length > DownloadPolicy.MAX_LOCAL_DOWNLOAD_BYTES) {
                                 throw new IOException("Ukuran berkas melebihi batas 20 MB.");
                             }
@@ -1273,24 +1277,24 @@ final class Downloads {
                     stream = null;
                 }
                 try {
-                    if (out != null) {
-                        out.flush();
-                        out.close();
+                    if (out == null) throw new IOException("Aliran berkas sudah ditutup.");
+                    try (OutputStream destination = out) {
+                        destination.flush();
                     }
                     // Re-check cancelled/closed under lock right before markDownloadComplete
                     // so a concurrent cancel/close never leaves a committed cancelled file or orphan IS_PENDING.
                     boolean committed = false;
                     synchronized (this) {
-                        Uri uri = mediaUri;
-                        mediaUri = null;
                         if (cancelled || closed) {
-                            deleteQuietly(uri);
+                            deleteQuietly(mediaUri);
                         } else {
-                            if (uri != null) {
-                                markDownloadComplete(activity.getContentResolver(), uri);
+                            if (safUri == null) {
+                                markDownloadComplete(activity.getContentResolver(), mediaUri);
                             }
                             committed = true;
                         }
+                        // Leave the URI available to the failure handler until publish succeeds.
+                        mediaUri = null;
                     }
                     if (committed) {
                         main.post(() -> {

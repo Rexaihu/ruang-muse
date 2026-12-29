@@ -32,6 +32,9 @@ final class BackupPolicy {
     static final int MAX_REVISION = 100_000;
     static final Set<String> ALLOWED_RULES = Set.of("time", "weather", "math");
     static final List<String> ORDERED_RULES = List.of("time", "weather", "math");
+    static final Set<String> ALLOWED_AVATAR_COLORS = Set.of(
+        "", "violet", "indigo", "plum", "slate", "teal", "rose"
+    );
 
     private static final Pattern SAFE_AVATAR = Pattern.compile(
         "^avatar-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.webp$"
@@ -108,13 +111,26 @@ final class BackupPolicy {
         final String email;
         final int pic;
         final String photo;
+        final String backupId; // Portable metadata only, never a WebView profile key.
+        final String avatarColor;
 
         AccountData(int id, String name, String email, int pic, String photo) {
+            this(id, name, email, pic, photo, "", "");
+        }
+
+        AccountData(int id, String name, String email, int pic, String photo, String backupId) {
+            this(id, name, email, pic, photo, backupId, "");
+        }
+
+        AccountData(int id, String name, String email, int pic, String photo,
+                    String backupId, String avatarColor) {
+            this.backupId = backupId == null ? "" : backupId;
             this.id = id;
             this.name = name;
             this.email = email;
             this.pic = pic;
             this.photo = photo;
+            this.avatarColor = avatarColor == null ? "" : avatarColor;
         }
     }
 
@@ -156,6 +172,10 @@ final class BackupPolicy {
 
     static boolean isSafeAvatarFilename(String name) {
         return name != null && SAFE_AVATAR.matcher(name).matches();
+    }
+
+    static boolean isValidAvatarColor(String color) {
+        return color != null && ALLOWED_AVATAR_COLORS.contains(color);
     }
 
     static boolean isValidWebp(byte[] data) {
@@ -229,17 +249,11 @@ final class BackupPolicy {
      * Validates a backup payload for import (always resets all Auto Approve rules to false).
      */
     static BackupPayload validate(BackupPayload raw) throws ValidationException {
-        return validate(raw, true);
+        return validateForExport(raw);
     }
 
-    /**
-     * Validates a backup payload for export (preserves valid boolean rule flags in exported file).
-     */
+    // Legacy rules are accepted for compatibility but can never be re-enabled.
     static BackupPayload validateForExport(BackupPayload raw) throws ValidationException {
-        return validate(raw, false);
-    }
-
-    static BackupPayload validate(BackupPayload raw, boolean resetRulesToFalse) throws ValidationException {
         if (raw == null) throw new ValidationException("Isi backup kosong.");
         if (raw.accounts == null) throw new ValidationException("Daftar akun pada backup tidak valid.");
         if (raw.accounts.size() > MAX_ACCOUNTS) {
@@ -249,6 +263,7 @@ final class BackupPolicy {
         List<AccountData> accounts = new ArrayList<>(raw.accounts.size());
         Set<Integer> accountIds = new HashSet<>();
         Set<String> emails = new HashSet<>();
+        Set<String> backupIds = new HashSet<>();
         Set<String> referencedPhotos = new HashSet<>();
 
         for (int i = 0; i < raw.accounts.size(); i++) {
@@ -284,7 +299,16 @@ final class BackupPolicy {
                 }
                 referencedPhotos.add(photo);
             }
-            accounts.add(new AccountData(a.id, trimmedName, email, a.pic, photo));
+            if (!a.backupId.isEmpty() &&
+                (!a.backupId.matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+                    || !backupIds.add(a.backupId))) {
+                throw new ValidationException("ID profil backup tidak valid atau duplikat.");
+            }
+            String avatarColor = a.avatarColor == null ? "" : a.avatarColor;
+            if (!isValidAvatarColor(avatarColor)) {
+                throw new ValidationException("Pilihan warna avatar akun ke-" + (i + 1) + " tidak valid.");
+            }
+            accounts.add(new AccountData(a.id, trimmedName, email, a.pic, photo, a.backupId, avatarColor));
         }
 
         List<Integer> watched = new ArrayList<>();
@@ -319,8 +343,8 @@ final class BackupPolicy {
                 if (s.text == null || hasNul(s.text)) {
                     throw new ValidationException("Isi Skill ke-" + (i + 1) + " tidak valid.");
                 }
-                String sText = s.text.trim();
-                if (sText.isEmpty() || sText.length() > MAX_SKILL_TEXT) {
+                String sText = s.text;
+                if (sText.trim().isEmpty() || sText.length() > MAX_SKILL_TEXT) {
                     throw new ValidationException("Panjang isi Skill harus 1-" + MAX_SKILL_TEXT + " karakter.");
                 }
                 if (s.from != 0 && !accountIds.contains(s.from)) {
@@ -367,18 +391,9 @@ final class BackupPolicy {
                 if (!ALLOWED_RULES.contains(e.getKey()) || e.getValue() == null) {
                     throw new ValidationException("Aturan Auto Approve tidak dikenali dalam backup.");
                 }
-                if (!resetRulesToFalse) {
-                    cleanRules.put(e.getKey(), e.getValue());
-                }
             }
         }
-        if (resetRulesToFalse) {
-            // Never allow pre-armed rules after backup import.
-            for (String k : ORDERED_RULES) {
-                cleanRules.put(k, false);
-            }
-        }
-        // Always force autoApprove = false regardless of backup content.
+        for (String k : ORDERED_RULES) cleanRules.put(k, false);
         SettingsData settings = new SettingsData(
             displayName, rawSet.dark, rawSet.view, rawSet.panels,
             rawSet.notifyDone, rawSet.snippets, Collections.unmodifiableMap(cleanRules)

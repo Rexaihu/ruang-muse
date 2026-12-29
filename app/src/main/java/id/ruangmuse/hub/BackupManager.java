@@ -48,6 +48,7 @@ final class BackupManager {
     private int activeRequest;
 
     private String pendingImportId;
+    private String pendingNamespace;
     private BackupCrypto.EncryptedEnvelope pendingEncrypted;
     private String pendingExportedAt = "";
     private boolean pendingWasEncrypted;
@@ -267,6 +268,8 @@ final class BackupManager {
         io.execute(() -> {
             try {
                 byte[] raw = readBounded(uri, BackupPolicy.MAX_BACKUP_BYTES);
+                // Namespacing old numeric IDs by file makes repeat imports idempotent.
+                String namespace = UUID.nameUUIDFromBytes(raw).toString();
                 String text = new String(raw, StandardCharsets.UTF_8);
                 JSONObject env = new JSONObject(text);
                 BackupJson.ParsedEnvelope parsedEnv = BackupJson.parseEnvelope(wrapObj(env));
@@ -276,6 +279,7 @@ final class BackupManager {
                     activity.runOnUiThread(() -> {
                         busy = false;
                         if (activity.isDestroyed()) return;
+                        pendingNamespace = namespace;
                         pendingImportId = importId;
                         pendingEncrypted = parsedEnv.encryptedEnvelope;
                         pendingExportedAt = parsedEnv.exportedAt;
@@ -297,6 +301,7 @@ final class BackupManager {
                 activity.runOnUiThread(() -> {
                     busy = false;
                     if (activity.isDestroyed()) return;
+                    pendingNamespace = namespace;
                     pendingImportId = importId;
                     pendingEncrypted = null;
                     pendingExportedAt = "";
@@ -404,12 +409,12 @@ final class BackupManager {
             }
             final BackupPolicy.BackupPayload previewPayload = pendingPayload;
             final boolean[] confirmed = {false};
-            String msg = "Konfirmasi ganti semua data lokal dengan isi backup ("
+            String msg = "Konfirmasi penggantian profil, pengaturan dan Skill dari backup ("
                 + previewPayload.accounts.size() + " akun, " + previewPayload.skills.size() + " Skill)?\n\n"
-                + "Akun, pengaturan, dan Skill lokal saat ini akan diganti. "
+                + "Riwayat akan dihapus. Stok Konten tetap tersimpan. "
                 + "Sesi login lama akan ditutup, kamu perlu login ulang di tiap akun Muse, dan semua aturan Auto Approve dipastikan mati.";
             AlertDialog prompt = new AlertDialog.Builder(activity)
-                .setTitle("Konfirmasi ganti semua data")
+                .setTitle("Ganti profil dan pengaturan?")
                 .setMessage(msg)
                 .setNegativeButton("Batal", (d, w) -> {
                     clearImportStaging();
@@ -440,6 +445,7 @@ final class BackupManager {
             return;
         }
         final BackupPolicy.BackupPayload payload = pendingPayload;
+        final String namespace = pendingNamespace;
         clearImportStaging();
         busy = true;
         io.execute(() -> {
@@ -454,6 +460,15 @@ final class BackupManager {
                     }
                 }
                 JSONObject cleanData = serializePayloadWithoutAvatars(payload);
+                JSONArray profiles = cleanData.getJSONArray("accounts");
+                for (int i = 0; i < profiles.length(); i++) {
+                    JSONObject profile = profiles.getJSONObject(i);
+                    if (profile.getString("backupId").isEmpty()) {
+                        String identity = namespace + "/" + profile.getInt("id");
+                        profile.put("backupId", UUID.nameUUIDFromBytes(
+                            identity.getBytes(StandardCharsets.UTF_8)).toString());
+                    }
+                }
                 activity.runOnUiThread(() -> {
                     busy = false;
                     if (activity.isDestroyed()) {
@@ -490,6 +505,7 @@ final class BackupManager {
 
     private void clearImportStaging() {
         pendingImportId = null;
+        pendingNamespace = null;
         pendingEncrypted = null;
         pendingExportedAt = "";
         pendingWasEncrypted = false;
@@ -623,12 +639,17 @@ final class BackupManager {
 
         JSONArray accArr = new JSONArray();
         for (BackupPolicy.AccountData a : payload.accounts) {
-            accArr.put(new JSONObject()
+            JSONObject accObj = new JSONObject()
                 .put("id", a.id)
+                .put("backupId", a.backupId)
                 .put("name", a.name)
                 .put("email", a.email)
                 .put("pic", a.pic)
-                .put("photo", a.photo));
+                .put("photo", a.photo);
+            if (a.avatarColor != null && !a.avatarColor.isEmpty()) {
+                accObj.put("avatarColor", a.avatarColor);
+            }
+            accArr.put(accObj);
         }
 
         JSONArray watchedArr = new JSONArray();

@@ -1,6 +1,7 @@
 package id.ruangmuse.hub;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
@@ -88,6 +89,10 @@ final class DownloadPolicy {
         m.put("video/quicktime", "mov");
         m.put("application/vnd.android.package-archive", "apk");
         MIME_EXTENSIONS = Collections.unmodifiableMap(m);
+    }
+
+    static void requirePublished(int updatedRows) throws IOException {
+        if (updatedRows != 1) throw new IOException("MediaStore gagal menerbitkan berkas.");
     }
 
     enum SchemeKind {

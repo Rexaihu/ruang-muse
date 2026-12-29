@@ -22,11 +22,13 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class MainActivity extends Activity {
+    private final CollectionFiles collections = new CollectionFiles(this);
     private static final String LOCAL = "https://appassets.androidplatform.net/";
     private static final String MUSE = "https://muse.ai/";
     private static final String SCREENSHOTS = "allowScreenshots";
     private static final String COLUMN_MODE = "monitorColumn";
-    private static final int INK = 0xff222139, PURPLE = 0xff6544df;
+    private static final int INK = 0xff222139;
+    private int accentInk = 0xff6544df;
     private final Map<String,WebView> sessions = new HashMap<>();
     private final Map<String,String> names = new HashMap<>();
     private final List<String> watched = new ArrayList<>();
@@ -55,10 +57,11 @@ public final class MainActivity extends Activity {
     }
     private final Map<WebView,TransportEntry> windowTransports = new LinkedHashMap<>();
     private boolean ready, resumed, darkBars;
-    private volatile boolean autoSession;
     private String savedProfiles="[]";
     private AlertDialog external;
     private int generation=0;
+    private int startupEpoch, sleepEpoch;
+    private final Set<String> startupRooms = new HashSet<>();
     private String activeReview;
     private Handler main;
     private SharedPreferences prefs;
@@ -167,8 +170,8 @@ public final class MainActivity extends Activity {
             @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail){
                 if(v!=dashboard)return true;
                 ready=false;
-                autoSession=false;
                 generation++;
+                cancelStartup();
                 muse.pause();
                 documents.clear();
                 detach(v);
@@ -184,7 +187,10 @@ public final class MainActivity extends Activity {
             @Override public void onPageFinished(WebView v,String url) {
                 if(v!=dashboard)return;
                 ready=true;
-                if(resumed)muse.resume();
+                if(resumed){
+                    muse.resume();
+                    dashboard.evaluateJavascript("window.startKeptRooms && startKeptRooms()",null);
+                }
                 sync();
                 alerts.refresh();
                 openNotice();
@@ -219,6 +225,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int code,int status,Intent data){
         super.onActivityResult(code,status,data);
+        if (collections.result(code,status,data)) return;
         if (backup!=null && backup.result(code,status,data)) return;
         if (downloads!=null && downloads.result(code,status,data)) return;
         documents.result(code,status,data);
@@ -246,18 +253,23 @@ public final class MainActivity extends Activity {
 
     String currentAppVersion(){
         try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}
-        catch(android.content.pm.PackageManager.NameNotFoundException ex){return "1.3.2";}
+        catch(android.content.pm.PackageManager.NameNotFoundException ex){return "1.4.0";}
     }
 
     private final class DashboardApi {
         @JavascriptInterface public String appVersion(){
             return currentAppVersion();
         }
+        @JavascriptInterface public boolean systemDark(){
+            return (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                    == Configuration.UI_MODE_NIGHT_YES;
+        }
+        @JavascriptInterface public void setAccentInk(int rgb){
+            runOnUiThread(()->accentInk=0xff000000 | rgb);
+        }
         @JavascriptInterface public void setDarkBars(boolean dark){
             runOnUiThread(()->{if(darkBars!=dark){darkBars=dark;applyBars(dark);}});
         }
-        @JavascriptInterface public boolean autoSession(){return autoSession;}
-        @JavascriptInterface public void setAutoSession(boolean enabled){autoSession=enabled;}
         @JavascriptInterface public String existingProfiles(){return savedProfiles;}
         @JavascriptInterface public String readBackup(){return prefs.getString("configBackup","");}
         @JavascriptInterface public boolean completionAllowed(){return alerts.completionAllowed();}
@@ -286,6 +298,24 @@ public final class MainActivity extends Activity {
         }
         @JavascriptInterface public String read() { return prefs.getString("config","null"); }
         @JavascriptInterface public boolean save(String config){return saveRemoving(config,"");}
+        // One disk commit for all identity-dependent data. SharedPreferences
+        // changes its in-memory map even if commit() fails, so restore it too.
+        @JavascriptInterface public boolean replaceConfig(String config) {
+            if (config == null || config.length() > 2000000) return false;
+            String old = prefs.getString("config", null);
+            String oldBackup = prefs.getString("configBackup", null);
+            String work = prefs.getString("work", null);
+            String log = prefs.getString("log", null);
+            if (!prefs.edit().putString("config", config).putString("configBackup", config)
+                    .remove("work").remove("log").commit()) {
+                prefs.edit().putString("config", old).putString("configBackup", oldBackup)
+                    .putString("work", work).putString("log", log).apply();
+                return false;
+            }
+            // Queue this before the optional prompt to erase old WebView data.
+            runOnUiThread(MainActivity.this::closeReplacedSessions);
+            return true;
+        }
         @JavascriptInterface public boolean saveRemoving(String config,String removed){
             if(config.length()>2000000)return false;
             if(!removed.isEmpty()&&!removed.matches("[0-9a-f-]{36}"))return false;
@@ -311,6 +341,11 @@ public final class MainActivity extends Activity {
                     JSONObject cmd = new JSONObject(message);
                     String mode = cmd.getString("mode");
                     switch(mode){
+                        case "keepChanged" -> {
+                            sleepEpoch++;
+                            startupRooms.remove(cmd.getString("key"));
+                            return;
+                        }
                         case "cancelInspect" -> {
                             if(cmd.getString("review").equals(activeReview)){
                                 activeReview=null;
@@ -333,8 +368,8 @@ public final class MainActivity extends Activity {
                         }
                         case "diagnose" -> {muse.diagnose();return;}
                         case "pending" -> {alerts.update(cmd.getInt("count"),cmd.getString("ids"));return;}
-                        case "categories" -> {muse.categories=cmd.getJSONArray("enabled");return;}
                         case "pickFiles" -> {documents.choose(false);return;}
+                        case "collection" -> { collections.choose(cmd); return; }
                         case "pickSkill" -> {documents.choose(true);return;}
                         case "clearFiles" -> {documents.clear();return;}
                         case "checkUpdate" -> {updater.check(currentAppVersion());return;}
@@ -400,7 +435,15 @@ public final class MainActivity extends Activity {
                         names.put(key,a.getString("name"));
                     }
                     String key = ids.get(0);
+                    if (!"sleepAll".equals(mode)) sleepEpoch++;
                     switch (mode) {
+                        case "wakeKept" -> {
+                            if (!resumed || !ready || ids.size() > 4) return;
+                            cancelStartup();
+                            startupRooms.addAll(ids);
+                            openKept(ids, 0, startupEpoch);
+                            return;
+                        }
                         case "inspect" -> {
                             String review=cmd.getString("review");
                             muse.cancelInspection();
@@ -422,10 +465,29 @@ public final class MainActivity extends Activity {
                         }
                         case "sleepAll" -> {
                             generation++;
-                            for(String target:ids)if(!muse.sending(target))sleep(target);
+                            int scan = sleepEpoch;
+                            for (String target : ids) muse.whenIdle(target, () -> {
+                                if (!resumed || !ready || board != null || scan != sleepEpoch
+                                        || isFinishing() || isDestroyed()) return;
+                                sleep(target);
+                                sync();
+                            });
                         }
-                        case "open" -> { if (wake(key)) showRoom(key); }
-                        case "wake" -> wake(key);
+                        case "decide" -> {
+                            if(resumed && ids.size()==1 && cmd.get("allow") instanceof Boolean)
+                                muse.decide(key,cmd.getString("ticket"),cmd.getBoolean("allow"));
+                        }
+                        case "open" -> {
+                            boolean wasOpen=sessions.containsKey(key);
+                            if (wake(key)) {
+                                showRoom(key);
+                                if (wasOpen) muse.requestQuota(key, true);
+                            }
+                        }
+                        case "wake" -> {
+                            boolean wasOpen=sessions.containsKey(key);
+                            if (wake(key) && wasOpen) muse.requestQuota(key, true);
+                        }
                         case "sleep" -> sleep(key);
                         case "remove" -> {
                             sleep(key);
@@ -493,10 +555,26 @@ public final class MainActivity extends Activity {
         prefs.edit().putString("log",log.toString()).apply();
     }
 
-    boolean automationAllowed(WebView v){
-        return resumed && ready && autoSession && v.isShown() && hasWindowFocus() && external==null
-            && v.getGlobalVisibleRect(new android.graphics.Rect());
+    private void cancelStartup() {
+        startupEpoch++;
+        startupRooms.clear();
     }
+
+    // Startup is independent from Broadcast inspection. The dashboard remembers
+    // unattempted keys across onPause, and discards every completed attempt.
+    private void openKept(List<String> ids, int index, int epoch) {
+        if (!resumed || !ready || epoch != startupEpoch || isDestroyed()
+                || isFinishing() || index >= ids.size()) return;
+        String key = ids.get(index);
+        if (startupRooms.remove(key)) {
+            boolean ok = wake(key);
+            event(Muse.json("kind","keptResult","key",key,"ok",ok));
+            sync();
+        }
+        if (index + 1 < ids.size())
+            main.postDelayed(() -> openKept(ids, index + 1, epoch), 420);
+    }
+
     private void openNext(List<String> ids,int index,JSONArray failed,String review,int epoch){
         if(!resumed||epoch!=generation||isDestroyed()||(review!=null&&!review.equals(activeReview)))return;
         if(index==ids.size()){
@@ -517,7 +595,7 @@ public final class MainActivity extends Activity {
 
     // Let Android report actual memory pressure before limiting extra rooms.
     private boolean memoryLow(){
-        if(sessions.size()<4)return false;
+        if (sessions.isEmpty()) return false;
         android.app.ActivityManager.MemoryInfo info=new android.app.ActivityManager.MemoryInfo();
         getSystemService(android.app.ActivityManager.class).getMemoryInfo(info);
         return info.lowMemory;
@@ -583,6 +661,23 @@ public final class MainActivity extends Activity {
         prompt.show();
     }
 
+    private void closeReplacedSessions() {
+        if (isDestroyed()) return;
+        cancelStartup();
+        sleepEpoch++;
+        generation++;
+        activeReview = null;
+        muse.cancelInspection();
+        documents.clear();
+        for (String key : new ArrayList<>(sessions.keySet())) sleep(key);
+        for (String key : names.keySet()) alerts.forget(key);
+        alerts.update(0, "");
+        names.clear();
+        watched.clear();
+        columnScrollY = 0;
+        if (dashboard != null) toDashboard();
+    }
+
     private void confirmReplaceProfiles(JSONArray oldKeys, JSONArray oldAvatars) {
         List<String> validKeys = new ArrayList<>();
         if (oldKeys != null) {
@@ -614,7 +709,7 @@ public final class MainActivity extends Activity {
             return;
         }
         StringBuilder msg = new StringBuilder();
-        msg.append("Tutup dan jadwalkan penghapusan ");
+        msg.append("Ruang lama sudah ditutup. Jadwalkan penghapusan ");
         if (!validKeys.isEmpty()) {
             msg.append(validKeys.size()).append(" profil sesi lokal lama");
             if (!validAvatars.isEmpty()) {
@@ -623,25 +718,19 @@ public final class MainActivity extends Activity {
         } else {
             msg.append(validAvatars.size()).append(" berkas avatar lama");
         }
-        msg.append("? Daftar akun baru hasil pemulihan tetap tersimpan.");
+        msg.append("? Jika batal, data login lama tetap tersimpan di perangkat. Daftar akun baru tetap tersimpan.");
 
         AlertDialog prompt = new AlertDialog.Builder(this)
             .setTitle("Hapus profil lokal lama?")
             .setMessage(msg.toString())
             .setNegativeButton("Batal", null)
             .setPositiveButton("Hapus Profil Lama", (d, w) -> {
-                generation++;
                 if (!validKeys.isEmpty()) {
                     Set<String> deletes = pending();
-                    for (String oldKey : validKeys) {
-                        sleep(oldKey);
-                        watched.remove(oldKey);
-                        names.remove(oldKey);
-                        alerts.forget(oldKey);
-                        removeHistory(oldKey);
-                        deletes.add(oldKey);
+                    deletes.addAll(validKeys);
+                    if (!prefs.edit().putStringSet("delete", deletes).commit()) {
+                        toast("Penjadwalan penghapusan profil lama belum tersimpan.");
                     }
-                    prefs.edit().putStringSet("delete", deletes).commit();
                     if (supported) cleanProfiles();
                 }
                 if (!validAvatars.isEmpty()) {
@@ -1142,6 +1231,7 @@ public final class MainActivity extends Activity {
             if (sessions.get(key)==v) {
                 if (Muse.trusted(v)) downloads.injectBlobHook(v);
                 muse.install(v);
+                muse.requestQuota(key, false);
                 flush(v);
             }
         }
@@ -1170,6 +1260,7 @@ public final class MainActivity extends Activity {
         WebViewCompat.getProfile(v).getCookieManager().flush();
     }
     private void sleep(String key) {
+        startupRooms.remove(key);
         WebView v=sessions.remove(key);
         clearTransportsFor(key);
         if (v==null) return;
@@ -1203,7 +1294,7 @@ public final class MainActivity extends Activity {
         return t;
     }
     private TextView action(String text,String description,Runnable fn) {
-        TextView t=label(text,15,PURPLE);
+        TextView t=label(text,15,accentInk);
         t.setContentDescription(description);
         t.setMinWidth(dp(44)); t.setMinHeight(dp(48));
         t.setGravity(Gravity.CENTER); t.setTypeface(null,1);
@@ -1223,11 +1314,13 @@ public final class MainActivity extends Activity {
         current=null;
         overview=false;
         dashboard.setVisibility(View.VISIBLE);
+        if(resumed) dashboard.evaluateJavascript("window.skyActive && skyActive(true)",null);
         dashboard.requestFocus();
         sync();
     }
     private LinearLayout startBoard(String title) {
         clearBoard();
+        dashboard.evaluateJavascript("window.skyActive && skyActive(false)",null);
         dashboard.setVisibility(View.GONE);
         board=box(true);
         root.addView(board);
@@ -1268,6 +1361,7 @@ public final class MainActivity extends Activity {
         v.requestFocus();
     }
     private void leaveRoom() {
+        if (current!=null) muse.requestQuotaNow(current);
         if (current!=null && overview) showMonitor();
         else toDashboard();
     }
@@ -1325,7 +1419,7 @@ public final class MainActivity extends Activity {
         heading.setOnClickListener(view -> {
             if (wake(key)) showRoom(key);
         });
-        TextView title = label(name, 13, PURPLE);
+        TextView title = label(name, 13, accentInk);
         title.setAutoSizeTextTypeUniformWithConfiguration(10, 13, 1, TypedValue.COMPLEX_UNIT_SP);
         title.setTypeface(null, 1);
         heading.addView(title, -1, -2);
@@ -1429,6 +1523,7 @@ public final class MainActivity extends Activity {
     }
     @Override public void onConfigurationChanged(Configuration config) {
         super.onConfigurationChanged(config);
+        if(ready && dashboard!=null) dashboard.evaluateJavascript("window.syncLook && syncLook()",null);
         if (overview && current==null) showMonitor();
     }
     @Override public void onBackPressed() {
@@ -1440,13 +1535,27 @@ public final class MainActivity extends Activity {
             if (!"true".equals(value)) moveTaskToBack(true);
         });
     }
+    @Override public void onLowMemory() {
+        super.onLowMemory();
+        if(resumed) toast("Memori hampir habis. Tidurkan akun yang tidak digunakan.");
+    }
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if(resumed && level==TRIM_MEMORY_RUNNING_LOW)
+            toast("RAM menipis. Kurangi jumlah ruang aktif.");
+    }
     @Override public void onPause() {
         resumed=false;
+        cancelStartup();
+        sleepEpoch++;
         activeReview=null;
         generation++;
         muse.pause();
         if(ready)event(Muse.json("kind","suspended"));
-        if(dashboard!=null)dashboard.onPause();
+        if(dashboard!=null){
+            dashboard.evaluateJavascript("window.skyActive && skyActive(false)",null);
+            dashboard.onPause();
+        }
         for (WebView v:sessions.values()) { flush(v); v.onPause(); }
         super.onPause();
     }
@@ -1457,7 +1566,7 @@ public final class MainActivity extends Activity {
         if(ready)muse.resume();
         if (ready) {
             alerts.refresh();
-            dashboard.evaluateJavascript("window.paintSky && paintSky()",null);
+            dashboard.evaluateJavascript("window.syncLook && syncLook();window.skyActive && skyActive("+(board==null)+");window.startKeptRooms && startKeptRooms()",null);
         }
         for (WebView v:sessions.values()) v.onResume();
     }

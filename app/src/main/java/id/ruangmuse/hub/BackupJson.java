@@ -167,10 +167,13 @@ final class BackupJson {
             String email = a.has("email") && !a.isNull("email") ? strictString(a, "email", true) : "";
             int pic = strictInt(a, "pic", -1);
             String photo = a.has("photo") && !a.isNull("photo") ? strictString(a, "photo", true) : "";
+            String backupId = strictString(a, "backupId", true);
+            String avatarColor = a.has("avatarColor") && !a.isNull("avatarColor")
+                ? strictString(a, "avatarColor", true) : "";
             if (!photo.isEmpty() && BackupPolicy.isSafeAvatarFilename(photo)) {
                 referencedPhotos.add(photo);
             }
-            accounts.add(new BackupPolicy.AccountData(id, name, email, pic, photo));
+            accounts.add(new BackupPolicy.AccountData(id, name, email, pic, photo, backupId, avatarColor));
         }
 
         List<Integer> watched = new ArrayList<>();
