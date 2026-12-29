@@ -1,6 +1,6 @@
 <div align="center">
 
-# Ruang Muse
+# Ruang Muse 1.4.0
 
 **Kelola banyak akun Muse dalam satu aplikasi Android — terbuka, bisa diaudit, tanpa server perantara.**
 
@@ -42,11 +42,22 @@ Menemukan celah keamanan? Laporkan melalui jalur privat di [SECURITY.md](SECURIT
 | Fitur | Keterangan |
 |---|---|
 | **Multi-akun terisolasi** | Setiap akun Muse berjalan di profil WebView terpisah; sesi login tidak tercampur antar-akun. |
+| **Hero dinamis** | Lima tema lokal, simulasi 24 jam, dan animasi Hemat, Seimbang atau Penuh. |
+| **Tampilan & Personalisasi** | Warna pilihan, kode HEX, warna otomatis sesuai Hero, serta tampilan terang, gelap atau mengikuti sistem. |
+| **Jaga tetap aktif** | Buka hingga empat ruang pilihan saat aplikasi dimulai. Tidurkan semua melewati ruang yang dijaga, sibuk, menunggu izin atau belum selesai diperiksa. |
+| **Stok Konten** | Kelola prompt dalam folder, cari dan gunakan sebagai draf Broadcast. Ekspor dan impor JSON terpisah dari backup profil. |
+| **Skill Tim** | Impor JSON mempertahankan perbedaan kapitalisasi dan spasi. Entri identik dilewati. |
+| **Statistik tugas** | Grafik tujuh hari, durasi rata-rata dan jumlah tugas selesai atau gagal per akun. |
+| **Kuota per akun** | Sisa kuota mingguan, token tambahan, dan waktu reset tampil di kartu akun. Dibaca pasif dari panel Penggunaan akun itu sendiri; gagal terbaca ditampilkan apa adanya, tanpa angka karangan. |
+| **Radar status** | Status tiap akun sekali lihat: bekerja, selesai, menunggu persetujuan, tidur, atau belum terbaca. Akun bisa diurutkan menurut sisa kuota. |
 | **Mode Pantau** | Beberapa panel akun tampil sekaligus untuk memantau izin yang menunggu dan tugas yang selesai. |
 | **Broadcast** | Kirim satu pesan — termasuk lampiran — ke beberapa akun sekaligus, dengan verifikasi tujuan sebelum pengiriman. |
 | **Transfer Skill** | Pindahkan skill antar-akun tanpa menyalin manual. |
-| **Notifikasi** | Pemberitahuan izin yang menunggu dan tugas selesai. Isi notifikasi hanya label akun lokal, bukan isi pesan. |
-| **Auto Approve terbatas** | Persetujuan otomatis hanya untuk kategori aman (cek waktu, cuaca, perhitungan dasar). Pembayaran, penghapusan data, dan kredensial selalu manual. |
+| **Notifikasi** | Izin yang menunggu, tugas selesai, dan status unduhan. Nama berkas bisa tampil pada notifikasi unduhan. |
+| **Persetujuan manual** | Auto Approve tetap mati. Periksa nomor profil dan putuskan satu izin di pusat Persetujuan. Buka Muse untuk kartu yang tidak dikenali. |
+| **Backup dan pemulihan** | Ekspor label profil, avatar, Skill, dan pengaturan. Pilih kata sandi untuk mengenkripsi berkas. Sesi login dan cookie tidak disertakan. |
+| **Unduhan** | Simpan berkas setelah konfirmasi. Batasnya 20 MiB untuk Blob dan data lokal atau 100 MiB untuk unduhan jaringan. |
+| **Cek update** | Periksa versi terbaru di GitHub dari Pengaturan. Pemasangan dilakukan manual. |
 
 ## Persyaratan
 
@@ -66,13 +77,17 @@ sha256sum Ruang-Muse-*.apk
 
 ## Privasi
 
-Semua data tersimpan **lokal** di penyimpanan privat aplikasi. Tidak ada server kami, tidak ada pelacak, tidak ada analitik. Aplikasi hanya berkomunikasi dengan muse.ai yang dibuka pengguna sendiri.
+Daftar akun, pengaturan, dan riwayat lokal tersimpan di ruang privat aplikasi. WebView terhubung ke Muse dan layanan terkait seperti autentikasi Meta. Unduhan menghubungi penyedia berkas. Tombol **Cek update** menghubungi API GitHub. Berkas hasil ekspor dan unduhan disimpan di luar ruang privat sesuai lokasi tujuan.
 
-Yang tersimpan di perangkat:
+Ekspor JSON Stok Konten dan Skill tidak terenkripsi. Simpan berkas di lokasi pribadi. Pemulihan profil tetap mempertahankan Stok Konten lokal.
+
+Backup tanpa kata sandi dapat dibaca siapa pun yang mendapat berkas. Gunakan enkripsi jika memuat data sensitif. Saat **Gabung**, profil dicocokkan dengan ID backup atau email. Profil tanpa email dari dua berkas lama yang berbeda dapat tampil terpisah. Saat **Ganti profil dan pengaturan**, riwayat lokal dihapus dan ruang lama ditutup setelah penyimpanan berhasil. Penghapusan data login lama memerlukan konfirmasi terpisah.
+
+Aplikasi menyimpan data berikut di perangkat.
 
 - Label profil (nama dan email label yang diketik pengguna — bukan kredensial; kata sandi tidak pernah disimpan, login terjadi di halaman muse.ai)
-- Pengaturan, tema, pilihan Mode Pantau, Skill, dan keputusan tautan
-- Log harian (maks. 3.000 catatan), statistik sesi, dan riwayat hasil Broadcast 30 pengiriman terbaru (waktu, status, jumlah lampiran — **isi pesan tidak disimpan**)
+- Pengaturan, tema, pilihan Mode Pantau, Stok Konten, Skill, dan keputusan tautan
+- Log harian (maks. 3.000 catatan), statistik sesi dan durasi tugas, keputusan izin dari pusat Persetujuan, dan riwayat hasil Broadcast 30 pengiriman terbaru (waktu, status, jumlah lampiran — **isi pesan tidak disimpan**)
 - Cuplikan tugas maks. 110 karakter, hanya bila pengguna mengaktifkan **Pengaturan → Simpan cuplikan tugas** (bawaan: mati)
 - Sesi login tiap akun, dikelola Android System WebView di profil masing-masing
 
@@ -86,8 +101,8 @@ Hanya dua izin. Tidak ada izin kontak, lokasi, kamera, mikrofon, atau penyimpana
 
 | Izin | Alasan |
 |---|---|
-| `INTERNET` | Membuka muse.ai di WebView. Tanpa ini aplikasi tidak berfungsi. |
-| `POST_NOTIFICATIONS` | Notifikasi izin yang menunggu dan tugas selesai. Dapat dimatikan dari pengaturan Android. |
+| `INTERNET` | Membuka Muse, autentikasi, unduhan dan pemeriksaan versi. |
+| `POST_NOTIFICATIONS` | Notifikasi izin, tugas selesai, dan status unduhan. Dapat dimatikan dari pengaturan Android. |
 
 ## Cara Build
 
@@ -112,23 +127,23 @@ Skrip mengunduh AndroidX WebKit dari Google Maven, memverifikasi hash-nya, membu
 
 > **Soal kunci penandatangan:** kunci uji dibuat di mesin Anda sendiri dan tidak ada di repo ini. APK dengan kunci berbeda tidak dapat menimpa APK yang ditandatangani kunci lain — itu aturan Android. Jangan bagikan folder `.testkeys/` dan jangan gunakan kunci uji untuk rilis publik.
 
-### Menjalankan Test
+Untuk memasang aplikasi uji berdampingan dengan aplikasi utama, gunakan `bash tools/build-uji.sh`. Paket uji `id.ruangmuse.hub.uji2` memiliki penyimpanan sendiri. Gunakan `TEST_KEY_DIR` untuk menentukan lokasi kunci uji. Untuk memperbarui aplikasi utama tanpa menghapus instalasi lama, gunakan `tools/build-pribadi.sh` dengan kunci asli melalui `RELEASE_KEYSTORE`, `RELEASE_KEYPASS` (lokasi berkas sandi) dan `RELEASE_ALIAS`.
+
+### Pengujian
+
+Gunakan Node.js, Playwright, Chromium dan JDK 17 atau 21. Variabel `CHROMIUM` dapat menunjuk ke lokasi browser selain `/usr/bin/chromium`.
 
 ```sh
-node tests/audit.cjs
-node tests/muse.cjs
-node tests/dashboard.cjs
-node tests/recovery.cjs
+bash tools/test.sh
 ```
+
+Tes perangkat `SessionTest.java` memerlukan emulator kosong. 
 
 ## Batasan yang Diketahui
 
-Demi kejujuran, berikut hal yang belum dapat dilakukan aplikasi ini:
-
-- **Unduhan blob dari worker/iframe** masih memakai jalur cadangan dan bisa gagal; unduhan biasa dan gambar hasil Muse didukung sejak 1.3.2. Update diperiksa manual lewat tombol cek update ke GitHub Releases.
 - **Kamera dan mikrofon belum berjalan** di dalam halaman. Lampiran dipilih melalui pemilih berkas Android.
-- **Bergantung pada tampilan muse.ai.** Penanda akun, obrolan, dan kartu izin dibaca dari halaman. Jika situs berubah, pemantauan dan Auto Approve dapat meleset; bila tujuan tidak dapat dipastikan, pengiriman dikunci dan pengguna diarahkan mengirim manual.
-- **Status "Diajukan" belum pasti.** Status itu berarti kolom pesan sudah kosong, bukan bukti pesan diterima. Periksa obrolan sebelum mengulang pengiriman.
+- **Bergantung pada tampilan muse.ai.** Penanda akun, obrolan, dan kartu izin dibaca dari halaman. Jika situs berubah, pemantauan bisa meleset. Bila tujuan tidak dapat dipastikan, pengiriman dikunci dan pengguna diarahkan mengirim manual.
+- **Status pengiriman.** Pesan yang terlihat di obrolan belum menjamin bahwa tugas berhasil. Periksa obrolan sebelum mengulang pengiriman yang belum pasti.
 - Pemantauan berhenti saat aplikasi di latar belakang atau ditutup.
 
 ## Lisensi

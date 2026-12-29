@@ -11,7 +11,7 @@ Terima kasih mau bantu. Aturannya singkat.
 ## Aturan kode
 
 - Perbaikan sekecil mungkin untuk masalahnya. Satu pull request, satu urusan.
-- Jangan turunkan pemeriksaan keamanan yang sudah ada: cek tujuan akun/percakapan, cek lampiran persis, dialog situs eksternal, Auto Approve manual untuk tindakan berisiko. Kalau pemeriksaan itu menghalangi fiturmu, bahas di issue, jangan diam-diam dilonggarkan.
+- Jangan turunkan pemeriksaan keamanan yang sudah ada: cek tujuan akun/percakapan, cek lampiran persis, dialog situs eksternal, persetujuan manual untuk semua permintaan izin. Kalau pemeriksaan itu menghalangi fiturmu, bahas di issue, jangan diam-diam dilonggarkan.
 - Jangan tambah izin Android baru tanpa alasan kuat yang ditulis di pull request.
 - Jangan tambah pelacak, analitik, atau kirim data ke server mana pun. Aplikasi ini lokal.
 - Jangan masukkan secret, token, kata sandi, email pribadi, atau data akun asli ke kode, test, dan tangkapan layar. Test pakai data contoh.

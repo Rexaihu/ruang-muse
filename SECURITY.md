@@ -20,7 +20,7 @@ Aplikasi ini memegang sesi login dan pesan pengguna. Celah keamanan di sini damp
 - Skrip halaman bisa memanggil fungsi internal aplikasi tanpa izin.
 - Data lokal yang seharusnya terhapus ternyata masih ada.
 - Broadcast terkirim ke akun/percakapan yang salah, atau lampiran di luar pilihan ikut terkirim.
-- Auto Approve menyetujui tindakan di luar kategori yang dipilih pengguna.
+- Aplikasi menyetujui permintaan izin tanpa tindakan manual pengguna.
 
 ## Yang bukan celah
 
