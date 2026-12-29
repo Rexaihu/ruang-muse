@@ -1,49 +1,49 @@
 // Local activity, per-account connections, and commands sent by the dashboard.
 const labels = {
-  allowed: "Izin disetujui",
-  denied: "Izin ditolak",
-  session: "Sesi dibuka",
-  sent: "Diajukan",
-  working: "Sedang bekerja",
-  waiting: "Menunggu persetujuan",
-  done: "Selesai",
-  failed: "Gagal",
-  auto: "Izin otomatis",
-  review: "Perlu diperiksa",
-  transfer: "Skill ditautkan",
-  confirmed: "Pesan terdeteksi",
+  allowed: "Permission approved",
+  denied: "Permission denied",
+  session: "Session opened",
+  sent: "Submitted",
+  working: "Working",
+  waiting: "Waiting for approval",
+  done: "Done",
+  failed: "Failed",
+  auto: "Automatic permission",
+  review: "Needs review",
+  transfer: "Skill linked",
+  confirmed: "Message detected",
 };
 const categories = {
-  time: "Cek waktu saat ini",
-  weather: "Cek cuaca",
-  math: "Perhitungan dasar",
+  time: "Check the current time",
+  weather: "Check the weather",
+  math: "Basic calculations",
 };
 const outcomes = {
-  sending: "Menyiapkan…",
-  manual: "Identitas akun atau obrolan belum dapat dipastikan. Periksa ruang.",
-  ambiguous: "Ada beberapa kolom pesan. Buka obrolan yang dituju.",
-  changed: "Percakapan berubah. Tinjau lagi sebelum mengirim.",
-  inspect: "Memeriksa akun dan percakapan…",
-  limit: "Memori perangkat hampir habis. Tidurkan ruang lain dulu.",
-  leftover: "Pengiriman dihentikan. Periksa draf dan lampiran di ruang ini.",
+  sending: "Preparing…",
+  manual: "Couldn't confirm the account or chat identity. Check the room.",
+  ambiguous: "There are multiple message boxes. Open the intended chat.",
+  changed: "The conversation changed. Review it again before sending.",
+  inspect: "Checking the account and conversation…",
+  limit: "Device memory is almost full. Put another room to sleep first.",
+  leftover: "Sending stopped. Check the draft and attachments in this room.",
 
-  confirmed: "Pesan terlihat di obrolan",
-  submitted: "Hasil belum pasti · cek obrolan sebelum mengulang",
-  busy: "Pengiriman sebelumnya masih aktif",
-  lost: "Ruang berubah atau ditutup",
-  blocked: "Buka muse.ai terlebih dahulu",
-  draft: "Periksa draf atau lampiran yang ada",
-  attachment: "Lampiran belum dapat diverifikasi. Periksa draf di ruang ini.",
-  approval: "Ada izin yang perlu ditinjau",
-  invalid: "Kontrol obrolan tidak dikenali",
-  timeout: "Waktu habis · periksa login, draf dan unggahan",
-  uncertain: "Hasil belum pasti · cek obrolan sebelum mengulang",
+  confirmed: "Message visible in chat",
+  submitted: "Result uncertain · check the chat before retrying",
+  busy: "A previous send is still in progress",
+  lost: "The room changed or was closed",
+  blocked: "Open muse.ai first",
+  draft: "Check the existing draft or attachments",
+  attachment: "Couldn't verify the attachment. Check the draft in this room.",
+  approval: "There's a permission to review",
+  invalid: "Chat controls not recognized",
+  timeout: "Timed out · check sign-in, draft, and uploads",
+  uncertain: "Result uncertain · check the chat before retrying",
 };
 const summaryText = (text) =>
   /\b(password|passphrase|kata sandi|kata kunci rahasia|pin|otp|secret|api[-_ ]?key|token|kredensial|cvv|bearer|sk-[a-z0-9-]+)\b|(?:\d[ -]?){6,}|^\s*\d{4,}\s*$|[a-z0-9_-]{30,}\.[a-z0-9_-]{10,}/i.test(
     text,
   )
-    ? "Teks disembunyikan"
+    ? "Text hidden"
     : text.slice(0, 110);
 const work = readWork();
 // Keep only the opaque ID of the last private run for each profile.
@@ -75,7 +75,7 @@ function dayKey(date) {
     String(date.getDate()).padStart(2, "0"),
   ].join("-");
 }
-function accountOptions(id, all = "Semua akun") {
+function accountOptions(id, all = "All accounts") {
   return (
     `<option value="0">${all}</option>` +
     state.accounts
@@ -185,7 +185,7 @@ function observe(a, data) {
   const detail = collect ? cleanTask(data.task) : "";
   const batch = asString(data.batch);
   const text = batch
-    ? "Broadcast atau Skill"
+    ? "Broadcast or Skill"
     : collect
       ? summaryText(detail)
       : "";
@@ -216,7 +216,7 @@ function observe(a, data) {
         ...item,
         run,
         detail:
-          !collect || batch || text === "Teks disembunyikan"
+          !collect || batch || text === "Text hidden"
             ? ""
             : detail.slice(0, 2000),
       };
@@ -232,7 +232,7 @@ function observe(a, data) {
         native({ mode: "completed", key: a.key });
     }
   } else if (prior?.status === "waiting" && !ids.length) {
-    work.last[a.key] = logEvent(a, "review", "Permintaan tidak lagi terlihat");
+    work.last[a.key] = logEvent(a, "review", "Request no longer visible");
   }
   const line = $('[data-task="' + a.id + '"]');
   if (line) line.outerHTML = taskLine(a);
@@ -250,21 +250,21 @@ window.hubEvent = (event) => {
       if(a && event.clicked){
         logEvent(a,event.allow?"allowed":"denied","");
         stored();
-        notice("Pilihan diteruskan. Periksa hasilnya di Muse.");
-      } else notice("Izin berubah atau kedaluwarsa. Tinjau kembali.");
+        notice("Your choice was forwarded. Check the result in Muse.");
+      } else notice("The permission changed or expired. Review it again.");
       break;
     case "inspection":
       return inspection(event);
     case "keptResult":
       startQueue.delete(event.key);
-      if (!event.ok && a) notice("Profil #" + a.id + " belum aktif. Coba bangunkan lagi.");
+      if (!event.ok && a) notice("Profile #" + a.id + " isn't active yet. Try waking it again.");
       return;
     case "wakeResult": {
       for (const key of event.failed) startQueue.delete(key);
       if (event.failed.length) {
-        const names = event.failed.map(k => findByKey(k)?.name || "Profil").join(", ");
-        const message = "Gagal membuka " + event.failed.length + " ruang. " + names +
-          ". Periksa dukungan WebView atau tidurkan ruang lain.";
+        const names = event.failed.map(k => findByKey(k)?.name || "Profile").join(", ");
+        const message = "Failed to open " + event.failed.length + " rooms. " + names +
+          ". Check WebView support or put another room to sleep.";
         // A delayed wake result must never take over the shared dialog.
         if (dialog.open) {
           const info = dialog.querySelector(".wake-info") || document.createElement("p");
@@ -272,8 +272,8 @@ window.hubEvent = (event) => {
           info.setAttribute("role", "status");
           info.textContent = message;
           dialog.append(info);
-        } else showDialog("Hasil aktivasi", "<p>" + escapeText(message) + "</p>");
-      } else notice(event.total + " ruang diaktifkan.");
+        } else showDialog("Activation result", "<p>" + escapeText(message) + "</p>");
+      } else notice(event.total + " rooms activated.");
       return;
     }
     case "suspended":
@@ -336,7 +336,7 @@ window.hubEvent = (event) => {
       if (a) {
         startQueue.delete(a.key);
         resetRoomStatus(a.key);
-        logEvent(a, "session", "Ruang diaktifkan");
+        logEvent(a, "session", "Room activated");
       }
       break;
     case "snapshot":
@@ -400,7 +400,7 @@ window.hubEvent = (event) => {
     case "reading":
       fileRequest = event.skill ? "" : event.requestId || "legacy";
       reading = true;
-      notice("Membaca berkas…");
+      notice("Reading file…");
       break;
     case "files":
       if (!fileRequest || fileRequest !== (event.requestId || "legacy")) return;
@@ -410,7 +410,7 @@ window.hubEvent = (event) => {
       draft.reselect = false;
       draft.token = event.token;
       draft.files = event.names;
-      notice("Lampiran siap");
+      notice("Attachments ready");
       break;
     case "fileError":
       if (event.skill !== true) {
@@ -461,7 +461,7 @@ window.hubEvent = (event) => {
       if (line) line.outerHTML = taskLine(a);
       refreshResults();
       if (!Object.values(batch.states).includes("sending"))
-        notice("Pengiriman selesai diproses. Periksa hasil per akun.");
+        notice("Sending finished processing. Check the result for each account.");
       break;
     }
   }
@@ -486,11 +486,11 @@ function approval() {
   const total = pendingCount();
   return (
     title(
-      "Persetujuan",
-      "Izin yang terdeteksi di ruang aktif. Buka akun untuk meninjaunya langsung di Muse.",
+      "Approvals",
+      "Permissions detected in active rooms. Open the account to review them directly in Muse.",
     ) +
-    `<article class="workbox"><div class="between"><h3>Menunggu <span class="count purple">${total}</span></h3>${btn("alerts", "Bell", permit ? "Atur notifikasi" : "Aktifkan", "soft", "", 16)}</div>
- <p>${permit ? "Notifikasi Android aktif." : "Izinkan notifikasi Android agar kamu tahu saat Muse meminta izin."}</p>
+    `<article class="workbox"><div class="between"><h3>Waiting <span class="count purple">${total}</span></h3>${btn("alerts", "Bell", permit ? "Notification settings" : "Enable", "soft", "", 16)}</div>
+ <p>${permit ? "Android notifications are on." : "Allow Android notifications so you know when Muse asks for permission."}</p>
  ${[...pending]
    .map(([key, ids]) => {
      const a = findByKey(key);
@@ -498,7 +498,7 @@ function approval() {
        ? btn(
            "room",
            "",
-           `<span class="profile-number">Profil #${a.id}</span>` +
+           `<span class="profile-number">Profile #${a.id}</span>` +
            identity(a, 34) + `<span class="count purple">${ids.length}</span>`,
            "room-link",
            a.id,
@@ -506,11 +506,11 @@ function approval() {
        : "";
    })
    .join("")}
- <small>Jumlah hanya mencakup izin yang terlihat saat ruang dipantau. Pemantauan berhenti saat aplikasi di latar belakang.</small></article>
- <article class="workbox"><h3>Persetujuan manual</h3>
- <p>Auto Approve dinonaktifkan. Tinjau satu per satu. Untuk permintaan yang tidak dikenali, buka ruang Muse.</p></article>
+ <small>The count only includes permissions visible while rooms are monitored. Monitoring stops when the app is in the background.</small></article>
+ <article class="workbox"><h3>Manual approval</h3>
+ <p>Auto Approve is disabled. Review requests one by one. For unrecognized requests, open the Muse room.</p></article>
  ${decisionHistory()}
- <details class="history"><summary>Riwayat tautan eksternal</summary>${linksHistory()}</details>`
+ <details class="history"><summary>External link history</summary>${linksHistory()}</details>`
   );
 }
 function dailyLog() {
@@ -522,12 +522,12 @@ function dailyLog() {
   );
   return (
     title(
-      "Log Harian",
-      "Waktu lokal saat aktivitas terdeteksi di perangkat ini.",
+      "Daily Log",
+      "Local time when the activity was detected on this device.",
     ) +
-    `<article class="workbox filters"><label>Tanggal<input type="date" data-log="day" value="${logFilter.day}"></label>
- <label>Akun<select data-log="owner">${accountOptions(logFilter.owner)}</select></label>
- <label>Status<select data-log="status"><option value="">Semua status</option>${Object.entries(
+    `<article class="workbox filters"><label>Date<input type="date" data-log="day" value="${logFilter.day}"></label>
+ <label>Account<select data-log="owner">${accountOptions(logFilter.owner)}</select></label>
+ <label>Status<select data-log="status"><option value="">All statuses</option>${Object.entries(
    labels,
  )
    .map(
@@ -536,8 +536,8 @@ function dailyLog() {
    )
    .join(
      "",
-   )}</select></label>${btn("clearLogFilters", "Filter", "Semua tanggal", "soft")}</article>
- <div class="between subhead"><strong>${rows.length} aktivitas</strong>${btn("today", "CalendarDays", "Hari ini", "border")}</div>` +
+   )}</select></label>${btn("clearLogFilters", "Filter", "All dates", "soft")}</article>
+ <div class="between subhead"><strong>${rows.length} activities</strong>${btn("today", "CalendarDays", "Today", "border")}</div>` +
     (rows.length
       ? `<article class="timeline">${rows
           .slice(0, rowLimit)
@@ -545,12 +545,12 @@ function dailyLog() {
             const a = findByKey(r.key),
               dt = new Date(r.time);
             if (!a) return "";
-            return `<div class="event">${portrait(a, 32)}<div><div class="between"><b>${escapeText(a.name)}</b><small>${logFilter.day ? "" : dt.toLocaleDateString("id-ID", { day: "numeric", month: "short" }) + " · "}${dt.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}</small></div><strong class="${r.status}">${labels[r.status]}</strong><p>${escapeText(r.text)}</p></div></div>`;
+            return `<div class="event">${portrait(a, 32)}<div><div class="between"><b>${escapeText(a.name)}</b><small>${logFilter.day ? "" : dt.toLocaleDateString("en-US", { day: "numeric", month: "short" }) + " · "}${dt.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })}</small></div><strong class="${r.status}">${labels[r.status]}</strong><p>${escapeText(r.text)}</p></div></div>`;
           })
           .join(
             "",
-          )}</article>${rows.length > rowLimit ? btn("moreEvents", "ChevronDown", "Muat lagi", "border full") : ""}`
-      : empty("Belum ada aktivitas dengan filter ini."))
+          )}</article>${rows.length > rowLimit ? btn("moreEvents", "ChevronDown", "Load more", "border full") : ""}`
+      : empty("No activity matches these filters yet."))
   );
 }
 function statistics() {
@@ -571,30 +571,30 @@ function statistics() {
   const maximum = Math.max(1, ...series.flat());
   return (
     title(
-      "Statistik",
-      "Satu sesi dihitung saat ruang dibuat atau dibangunkan. Berpindah tampilan tidak menambah sesi.",
+      "Statistics",
+      "A session is counted when a room is created or woken. Switching views doesn't add a session.",
     ) +
-    `<article class="workbox totals"><div><small>Sesi minggu ini · sejak Senin</small><strong>${series.reduce((n, x) => n + weekly(x), 0)}</strong></div><select id="statsOwner" aria-label="Filter akun">${accountOptions(statsOwner)}</select></article>
- ${taskStats(accounts,dates)}<h3 class="subhead">Sesi 7 hari terakhir</h3>` +
+    `<article class="workbox totals"><div><small>Sessions this week · since Monday</small><strong>${series.reduce((n, x) => n + weekly(x), 0)}</strong></div><select id="statsOwner" aria-label="Filter by account">${accountOptions(statsOwner)}</select></article>
+ ${taskStats(accounts,dates)}<h3 class="subhead">Sessions in the last 7 days</h3>` +
     (accounts.length
       ? `<div class="panels">${accounts
           .map(
             (
               a,
               i,
-            ) => `<article class="workbox chart"><div class="between">${identity(a, 36)}<small>${weekly(series[i])} minggu ini</small></div>
- <div class="bars">${series[i].map((n, j) => `<div class="${j === 6 ? "now" : ""}"><b>${n}</b><svg width="24" height="80" viewBox="0 0 24 80" aria-hidden="true"><rect width="24" height="80" rx="6" fill="var(--soft)"/><rect x="0" y="${80 - (78 * n) / maximum}" width="24" height="${(78 * n) / maximum}" rx="5" fill="currentColor"/></svg><small>${dates[j].toLocaleDateString("id-ID", { weekday: "short" })}</small><small>${dates[j].getDate()}</small></div>`).join("")}</div></article>`,
+            ) => `<article class="workbox chart"><div class="between">${identity(a, 36)}<small>${weekly(series[i])} this week</small></div>
+ <div class="bars">${series[i].map((n, j) => `<div class="${j === 6 ? "now" : ""}"><b>${n}</b><svg width="24" height="80" viewBox="0 0 24 80" aria-hidden="true"><rect width="24" height="80" rx="6" fill="var(--soft)"/><rect x="0" y="${80 - (78 * n) / maximum}" width="24" height="${(78 * n) / maximum}" rx="5" fill="currentColor"/></svg><small>${dates[j].toLocaleDateString("en-US", { weekday: "short" })}</small><small>${dates[j].getDate()}</small></div>`).join("")}</div></article>`,
           )
           .join("")}</div>`
-      : empty("Tambahkan akun untuk mulai mencatat sesi."))
+      : empty("Add an account to start tracking sessions."))
   );
 }
 function recipients(selected = [], skip = 0, allowed = null) {
   const choices = state.accounts.filter(
     (a) => a.id !== Number(skip) && (!allowed || allowed.includes(a.id)),
   );
-  if (!choices.length) return "<p>Tambahkan akun tujuan dulu.</p>";
-  return `<label class="between pick-all">${allowed ? "Semua tujuan yang gagal" : "Pilih semua akun"}<input type="checkbox" data-all ${choices.every((a) => selected.includes(a.id)) ? "checked" : ""}></label>
+  if (!choices.length) return "<p>Add a destination account first.</p>";
+  return `<label class="between pick-all">${allowed ? "All failed destinations" : "Select all accounts"}<input type="checkbox" data-all ${choices.every((a) => selected.includes(a.id)) ? "checked" : ""}></label>
  <div class="choices">${choices.map((a) => `<label>${identity(a, 34)}<input type="checkbox" name="dest" value="${a.id}" ${selected.includes(a.id) ? "checked" : ""}></label>`).join("")}</div>`;
 }
 function deliveries() {
@@ -603,11 +603,11 @@ function deliveries() {
   return (
     (page === "skills"
       ? ""
-      : `<div class="between history-head"><h3>Riwayat Broadcast</h3>${tool("deleteHistory", "Trash2", "Hapus riwayat")}</div>`) +
+      : `<div class="between history-head"><h3>Broadcast history</h3>${tool("deleteHistory", "Trash2", "Delete history")}</div>`) +
     history
       .map(
         (batch) =>
-          `<article class="workbox"><small class="batch-date">${new Date(batch.time).toLocaleString("id-ID")}${batch.attachments ? " · " + batch.attachments + " lampiran" : ""}</small><h3>${escapeText(batch.summary)}</h3>${Object.entries(
+          `<article class="workbox"><small class="batch-date">${new Date(batch.time).toLocaleString("en-US")}${batch.attachments ? " · " + batch.attachments + " attachments" : ""}</small><h3>${escapeText(batch.summary)}</h3>${Object.entries(
             batch.states,
           )
             .map(([id, status]) =>
@@ -625,7 +625,7 @@ function deliveries() {
             )
             .join(
               "",
-            )}${!batch.skill && failedIds(batch).length && !Object.values(batch.states).includes("sending") ? btn("retry", "RotateCcw", "Ulangi yang gagal (" + failedIds(batch).length + ")", "soft full", batch.id) : ""}</article>`,
+            )}${!batch.skill && failedIds(batch).length && !Object.values(batch.states).includes("sending") ? btn("retry", "RotateCcw", "Retry failed (" + failedIds(batch).length + ")", "soft full", batch.id) : ""}</article>`,
       )
       .join("")
   );
@@ -636,24 +636,24 @@ function cancelFileSelection() {
   native({ mode: "clearFiles" });
 }
 function attachmentPanel() {
-  return `<div class="between">${btn("attach", "FolderOpen", reading ? "Membaca…" : "Lampirkan", "border")}${draft.files.length || draft.reselect || fileRequest ? btn("unattach", "X", "Lepas", "soft") : ""}</div>
- <p class="file-list">${draft.reselect ? "Lampiran gagal diganti. Pilih lagi atau ketuk Lepas sebelum lanjut." : draft.files.length ? draft.files.map(escapeText).join(" · ") : "Gambar dan dokumen · hingga 10 berkas, total 24 MB"}</p>`;
+  return `<div class="between">${btn("attach", "FolderOpen", reading ? "Reading…" : "Attach", "border")}${draft.files.length || draft.reselect || fileRequest ? btn("unattach", "X", "Remove", "soft") : ""}</div>
+ <p class="file-list">${draft.reselect ? "Couldn't replace the attachment. Choose again or tap Remove before continuing." : draft.files.length ? draft.files.map(escapeText).join(" · ") : "Images and documents · up to 10 files, 24 MB total"}</p>`;
 }
 function broadcast() {
   return (
     title(
       "Broadcast",
-      "Kirim satu perintah ke obrolan yang terbuka di setiap akun tujuan.",
+      "Send one command to the open chat in each destination account.",
     ) +
     (state.accounts.length
-      ? `<form id="broadcast" class="workbox"><label>Perintah<textarea id="broadcastText" required maxlength="12000" placeholder="Tulis pesan untuk akun tujuan…">${escapeText(draft.text)}</textarea></label>
+      ? `<form id="broadcast" class="workbox"><label>Command<textarea id="broadcastText" required maxlength="12000" placeholder="Write a message for the destination accounts…">${escapeText(draft.text)}</textarea></label>
  <div id="attachments">${attachmentPanel()}</div>
- ${draft.failedOnly ? `<p>${draft.required ? "Pilih ulang " + draft.required + " lampiran untuk pengiriman ini." : "Hanya tujuan yang gagal yang ditampilkan."}</p>${btn("cancelRetry", "X", "Batalkan pengulangan", "border")}` : ""}
- <h3>Akun tujuan</h3>${recipients(draft.recipients, 0, draft.failedOnly)}
- <small>Riwayat menyimpan hasil 30 pengiriman. Teks untuk mencoba lagi hanya tersedia selama sesi ini.</small><small class="error" role="alert"></small><button class="primary full">${icon("Send")} Tinjau Broadcast</button></form>`
+ ${draft.failedOnly ? `<p>${draft.required ? "Reselect " + draft.required + " attachments for this send." : "Only failed destinations are shown."}</p>${btn("cancelRetry", "X", "Cancel retry", "border")}` : ""}
+ <h3>Destination accounts</h3>${recipients(draft.recipients, 0, draft.failedOnly)}
+ <small>History keeps the results of 30 sends. Retry text is only available during this session.</small><small class="error" role="alert"></small><button class="primary full">${icon("Send")} Review Broadcast</button></form>`
       : empty(
-          "Tambahkan akun terlebih dahulu.",
-          btn("add", "Plus", "Tambah Akun", "primary"),
+          "Add an account first.",
+          btn("add", "Plus", "Add Account", "primary"),
         )) +
     `<div id="resultsBatch">${deliveries()}</div>`
   );
@@ -662,8 +662,8 @@ function skillLinks(i) {
   const skill = state.skills[i],
     owner = account(skill.from);
   const linked = (skill.links || []).map(account).filter(Boolean);
-  return `<small class="linked">Sumber · ${owner ? escapeText(owner.name) : "Skill Tim"} · v${skill.revision || 1}</small>
- ${linked.length ? `<small class="linked">Tersinkron lokal · ${linked.map((a) => escapeText(a.name)).join(", ")}</small>` : ""}
+  return `<small class="linked">Source · ${owner ? escapeText(owner.name) : "Team Skills"} · v${skill.revision || 1}</small>
+ ${linked.length ? `<small class="linked">Synced locally · ${linked.map((a) => escapeText(a.name)).join(", ")}</small>` : ""}
  ${btn("transfer", "Users", "Transfer Skill", "border full", i)}`;
 }
 function transfer(i) {
@@ -671,13 +671,13 @@ function transfer(i) {
   showDialog(
     "Transfer Skill",
     `<form id="transfer" data-index="${i}"><h3>${escapeText(item.name)}</h3>
- <p>Pilih sumber dari koleksi lokal. Akun tertaut menggunakan teks yang sama saat skill diedit.</p>
- <label>Sumber<select name="origin">${accountOptions(item.from || 0, "Skill Tim")}</select></label>
- <strong>Akun tujuan</strong><div id="destinations">${recipients(item.links, item.from)}</div>
- <p>Pengiriman meminta Muse menyimpan skill lewat obrolan. Pemasangan di Muse perlu dicek di tiap akun.</p>
+ <p>Choose a source from your local collection. Linked accounts use the same text when the skill is edited.</p>
+ <label>Source<select name="origin">${accountOptions(item.from || 0, "Team Skills")}</select></label>
+ <strong>Destination accounts</strong><div id="destinations">${recipients(item.links, item.from)}</div>
+ <p>Sending asks Muse to save the skill via chat. Check the installation in Muse on each account.</p>
  <small class="error" role="alert"></small>
- <button class="primary" name="operation" value="send">Tinjau dan Kirim ke Muse</button>
- <button class="border full" name="operation" value="link">Simpan tautan lokal saja</button></form>`,
+ <button class="primary" name="operation" value="send">Review and Send to Muse</button>
+ <button class="border full" name="operation" value="link">Save local link only</button></form>`,
   );
 }
 function linkSkill(i, from, ids) {
@@ -700,7 +700,7 @@ function linkSkill(i, from, ids) {
 function review(job) {
   if (job.ids.length > MAX_ACCOUNTS) {
     notice(
-      "Pilih maksimal " + MAX_ACCOUNTS + " akun tujuan per pengiriman.",
+      "Choose at most " + MAX_ACCOUNTS + " destination accounts per send.",
     );
     return;
   }
@@ -710,13 +710,13 @@ function review(job) {
   const targets = job.ids.map(account);
   job.expires = Date.now() + 120000;
   showDialog(
-    "Tinjau pengiriman",
-    `<p>${targets.length} akun · ${targets.map((a) => escapeText(a.name) + " (profil " + a.id + (a.email ? " · " + escapeText(a.email) : "") + ")").join(", ")}</p>
+    "Review send",
+    `<p>${targets.length} accounts · ${targets.map((a) => escapeText(a.name) + " (profile " + a.id + (a.email ? " · " + escapeText(a.email) : "") + ")").join(", ")}</p>
     <div class="review">${escapeText(job.text)}</div>
-    <p>${job.token ? "Lampiran · " + draft.files.map(escapeText).join(", ") : "Tanpa lampiran"}</p>
-    <small>Nama dan email adalah label lokal. Periksa akun yang masuk dan percakapan tujuan. Ruang tidur akan dibangunkan.</small>
+    <p>${job.token ? "Attachments · " + draft.files.map(escapeText).join(", ") : "No attachments"}</p>
+    <small>Names and emails are local labels. Check the signed-in account and destination conversation. Sleeping rooms will be woken.</small>
     <div id="reviewTargets"></div>
-    <div class="row confirm">${btn("cancelSend", "", "Batal", "border")}<button data-act="dispatch" class="primary" disabled>${icon("Send")}Kirim</button></div>`,
+    <div class="row confirm">${btn("cancelSend", "", "Cancel", "border")}<button data-act="dispatch" class="primary" disabled>${icon("Send")}Send</button></div>`,
   );
   drawChecks();
   native({
@@ -761,14 +761,14 @@ function drawChecks() {
         a = account(id);
       const verified = !!check?.ticket;
       if (!verified) ready = false;
-      return `<div class="review-target"><strong>Profil ${id} · ${escapeText(a.name)}</strong>
-     <small>${verified ? "Akun " + escapeText(check.account) + " · Obrolan " + escapeText(check.thread) : escapeText(outcomes[check?.status] || outcomes.inspect)}</small>
-     ${check && !verified ? btn("manualRoom", "MessageSquare", "Buka untuk kirim manual", "soft", id) : ""}</div>`;
+      return `<div class="review-target"><strong>Profile ${id} · ${escapeText(a.name)}</strong>
+     <small>${verified ? "Account " + escapeText(check.account) + " · Chat " + escapeText(check.thread) : escapeText(outcomes[check?.status] || outcomes.inspect)}</small>
+     ${check && !verified ? btn("manualRoom", "MessageSquare", "Open to send manually", "soft", id) : ""}</div>`;
     })
     .join("");
   if (!ready)
     host.innerHTML +=
-      "<small>Jika tujuan belum jelas, buka ruang dan periksa sendiri, atau batalkan dan pilih ulang akun.</small>";
+      "<small>If the destination isn't clear, open the room and check it yourself, or cancel and reselect accounts.</small>";
   dialog.querySelector("[data-act=dispatch]").disabled = !ready;
 }
 function inspection(event) {
@@ -793,20 +793,20 @@ function dispatch() {
     Date.now() >= job.expires ||
     job.ids.some((id) => !job.checks[id]?.ticket)
   )
-    return notice("Periksa kembali ruang tujuan.");
+    return notice("Check the destination rooms again.");
   if (job.ids.length > MAX_ACCOUNTS)
     return notice(
-      "Pilih maksimal " + MAX_ACCOUNTS + " akun tujuan per pengiriman.",
+      "Choose at most " + MAX_ACCOUNTS + " destination accounts per send.",
     );
   const targets = job.ids.map(account);
   if (targets.some((a) => !a) || (job.token && job.token !== draft.token))
-    return notice("Tujuan atau lampiran berubah. Tinjau kembali.");
+    return notice("The destination or attachments changed. Review again.");
   if (
     job.skill == null &&
     draft.failedOnly &&
     job.ids.some((id) => !draft.failedOnly.includes(id))
   )
-    return notice("Pilih hanya akun yang gagal.");
+    return notice("Choose only the failed accounts.");
   if (job.skill != null && !linkSkill(job.skill, job.from, job.ids)) return;
   const id = crypto.randomUUID();
   batches.unshift({
@@ -814,7 +814,7 @@ function dispatch() {
     skill: job.skill != null,
     summary: job.summary,
     message:
-      job.skill == null && summaryText(job.text) !== "Teks disembunyikan"
+      job.skill == null && summaryText(job.text) !== "Text hidden"
         ? job.text
         : "",
     attachments: job.token ? draft.files.length : 0,
@@ -857,8 +857,8 @@ function workAction(act, id) {
       cancelReview();
       if (job)
         showDialog(
-          "Kirim manual",
-          `<p>Periksa akun dan obrolan di Muse, lalu tempelkan pesan. Pilih lampiran lagi di ruang tujuan. Teks yang disalin dapat dibaca dari papan klip.</p><div class="review">${escapeText(job.text)}</div>${btn("copyOpen", "MessageSquare", "Salin teks dan buka ruang", "primary", id)}${btn("room", "ArrowUpRight", "Buka tanpa menyalin", "border full", id)}`,
+          "Send manually",
+          `<p>Check the account and chat in Muse, then paste the message. Reselect attachments in the destination room. Copied text can be read from the clipboard.</p><div class="review">${escapeText(job.text)}</div>${btn("copyOpen", "MessageSquare", "Copy text and open room", "primary", id)}${btn("room", "ArrowUpRight", "Open without copying", "border full", id)}`,
         );
       break;
     }
@@ -966,17 +966,17 @@ function workSubmit(form, data) {
       if (linkSkill(skill, from, ids)) {
         dialog.close();
         render();
-        notice("Tautan lokal disimpan");
+        notice("Local link saved");
       }
       return true;
     }
     if (!ids.length) {
-      form.querySelector(".error").textContent = "Pilih akun tujuan.";
+      form.querySelector(".error").textContent = "Choose destination accounts.";
       return true;
     }
     if (ids.length > MAX_ACCOUNTS) {
       form.querySelector(".error").textContent =
-        "Pilih maksimal " + MAX_ACCOUNTS + " akun tujuan per pengiriman.";
+        "Choose at most " + MAX_ACCOUNTS + " destination accounts per send.";
       return true;
     }
     review({
@@ -985,33 +985,33 @@ function workSubmit(form, data) {
       skill,
       summary: "Skill · " + item.name,
       text:
-        "Simpan instruksi berikut sebagai skill bernama " +
+        "Save the following instructions as a skill named " +
         item.name +
-        ". Konfirmasikan setelah tersimpan.\n\n" +
+        ". Confirm once it's saved.\n\n" +
         item.text,
     });
   } else {
     if (draft.reselect) {
       form.querySelector(".error").textContent =
-        "Pilih ulang lampiran atau ketuk Lepas.";
+        "Reselect the attachments or tap Remove.";
       return true;
     }
     if (draft.required && draft.files.length !== draft.required) {
       form.querySelector(".error").textContent =
-        "Pilih ulang " +
+        "Reselect " +
         draft.required +
-        " lampiran atau batalkan pengulangan.";
+        " attachments or cancel the retry.";
       return true;
     }
     if (!ids.length || !draft.text.trim() || reading) {
       form.querySelector(".error").textContent = reading
-        ? "Tunggu lampiran selesai dibaca."
-        : "Isi pesan dan pilih akun tujuan.";
+        ? "Wait for the attachments to finish loading."
+        : "Enter a message and choose destination accounts.";
       return true;
     }
     if (ids.length > MAX_ACCOUNTS) {
       form.querySelector(".error").textContent =
-        "Pilih maksimal " + MAX_ACCOUNTS + " akun tujuan per pengiriman.";
+        "Choose at most " + MAX_ACCOUNTS + " destination accounts per send.";
       return true;
     }
     review({

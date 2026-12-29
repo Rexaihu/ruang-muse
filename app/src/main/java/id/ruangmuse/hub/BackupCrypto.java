@@ -74,10 +74,10 @@ final class BackupCrypto {
 
     static void validatePasswordForEncrypt(char[] password) {
         if (password == null || password.length < MIN_PASSWORD_LENGTH) {
-            throw new IllegalArgumentException("Kata sandi minimal " + MIN_PASSWORD_LENGTH + " karakter.");
+            throw new IllegalArgumentException("Password must be at least " + MIN_PASSWORD_LENGTH + " characters.");
         }
         if (password.length > MAX_PASSWORD_LENGTH) {
-            throw new IllegalArgumentException("Kata sandi maksimal " + MAX_PASSWORD_LENGTH + " karakter.");
+            throw new IllegalArgumentException("Password must be at most " + MAX_PASSWORD_LENGTH + " characters.");
         }
         boolean allWhitespace = true;
         for (char c : password) {
@@ -87,45 +87,45 @@ final class BackupCrypto {
             }
         }
         if (allWhitespace) {
-            throw new IllegalArgumentException("Kata sandi tidak boleh hanya berisi spasi.");
+            throw new IllegalArgumentException("Password must not consist only of spaces.");
         }
     }
 
     static void validatePasswordForDecrypt(char[] password) {
         if (password == null || password.length == 0) {
-            throw new IllegalArgumentException("Kata sandi diperlukan.");
+            throw new IllegalArgumentException("Password is required.");
         }
         if (password.length > MAX_PASSWORD_LENGTH) {
-            throw new IllegalArgumentException("Kata sandi maksimal " + MAX_PASSWORD_LENGTH + " karakter.");
+            throw new IllegalArgumentException("Password must be at most " + MAX_PASSWORD_LENGTH + " characters.");
         }
     }
 
     static DecodedEnvelope validateEnvelopeMetadata(EncryptedEnvelope env) {
-        if (env == null) throw new IllegalArgumentException("Amplop terenkripsi tidak valid.");
+        if (env == null) throw new IllegalArgumentException("Invalid encrypted envelope.");
         if (!KDF_NAME.equals(env.kdfName)) {
-            throw new IllegalArgumentException("Algoritma KDF tidak didukung.");
+            throw new IllegalArgumentException("Unsupported KDF algorithm.");
         }
         if (env.iterations < MIN_ITERATIONS || env.iterations > MAX_ITERATIONS) {
-            throw new IllegalArgumentException("Jumlah iterasi KDF tidak valid.");
+            throw new IllegalArgumentException("Invalid KDF iteration count.");
         }
         if (env.keyLength != KEY_BITS) {
-            throw new IllegalArgumentException("Panjang kunci tidak didukung.");
+            throw new IllegalArgumentException("Unsupported key length.");
         }
         if (!CIPHER_NAME.equals(env.cipherName)) {
-            throw new IllegalArgumentException("Algoritma enkripsi tidak didukung.");
+            throw new IllegalArgumentException("Unsupported encryption algorithm.");
         }
         if (env.tagLength != TAG_BITS) {
-            throw new IllegalArgumentException("Panjang tag GCM tidak valid.");
+            throw new IllegalArgumentException("Invalid GCM tag length.");
         }
         if (env.saltB64 == null || env.saltB64.isEmpty()
             || env.ivB64 == null || env.ivB64.isEmpty()
             || env.ciphertextB64 == null || env.ciphertextB64.isEmpty()) {
-            throw new IllegalArgumentException("Parameter enkripsi tidak lengkap.");
+            throw new IllegalArgumentException("Incomplete encryption parameters.");
         }
         if (env.saltB64.length() > MAX_SALT_B64_CHARS
             || env.ivB64.length() > MAX_IV_B64_CHARS
             || env.ciphertextB64.length() > MAX_CIPHERTEXT_B64_CHARS) {
-            throw new IllegalArgumentException("Ukuran metadata enkripsi melebihi batas.");
+            throw new IllegalArgumentException("Encryption metadata exceeds the size limit.");
         }
         byte[] salt;
         byte[] iv;
@@ -136,16 +136,16 @@ final class BackupCrypto {
             iv = dec.decode(env.ivB64);
             ciphertext = dec.decode(env.ciphertextB64);
         } catch (IllegalArgumentException ex) {
-            throw new IllegalArgumentException("Data base64 enkripsi tidak valid.");
+            throw new IllegalArgumentException("Invalid base64 encryption data.");
         }
         if (salt.length < SALT_BYTES || salt.length > MAX_SALT_BYTES) {
-            throw new IllegalArgumentException("Panjang salt tidak valid.");
+            throw new IllegalArgumentException("Invalid salt length.");
         }
         if (iv.length != IV_BYTES) {
-            throw new IllegalArgumentException("Panjang IV AES-GCM harus 12 byte.");
+            throw new IllegalArgumentException("AES-GCM IV must be 12 bytes long.");
         }
         if (ciphertext.length < MIN_CIPHERTEXT_BYTES || ciphertext.length > BackupPolicy.MAX_BACKUP_BYTES) {
-            throw new IllegalArgumentException("Panjang data terenkripsi tidak valid.");
+            throw new IllegalArgumentException("Invalid encrypted data length.");
         }
         return new DecodedEnvelope(salt, iv, ciphertext);
     }
@@ -156,11 +156,11 @@ final class BackupCrypto {
 
     static EncryptedEnvelope encrypt(byte[] plaintext, char[] password, int iterations) throws GeneralSecurityException {
         if (plaintext == null || plaintext.length == 0) {
-            throw new IllegalArgumentException("Data backup kosong.");
+            throw new IllegalArgumentException("Backup data is empty.");
         }
         validatePasswordForEncrypt(password);
         if (iterations < MIN_ITERATIONS || iterations > MAX_ITERATIONS) {
-            throw new IllegalArgumentException("Jumlah iterasi PBKDF2 di luar batas aman.");
+            throw new IllegalArgumentException("PBKDF2 iteration count is outside the safe range.");
         }
         byte[] salt = new byte[SALT_BYTES];
         byte[] iv = new byte[IV_BYTES];

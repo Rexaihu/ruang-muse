@@ -64,21 +64,21 @@ function showTask(a) {
     lastTask: task,
   });
   showDialog(
-    "Aktivitas terakhir",
+    "Latest activity",
     identity(a, 38, true) +
       (task
-        ? `<div class="task-detail"><b>${escapeText(radar.label)}${radar.subLabel ? " · " + escapeText(radar.subLabel) : ""}</b><small>${new Date(task.time).toLocaleString("id-ID")}</small>
- <p>${escapeText(cleanTask(task.detail || task.text))}</p>${!a.active ? "<small>Ruang tidur. Status ini berasal dari pemantauan terakhir.</small>" : ""}</div>`
-        : `<p>Status: ${escapeText(radar.label)}. Belum ada tugas yang terdeteksi.</p>`) +
-      btn("room", "MessageSquare", "Buka ruang", "primary", a.id),
+        ? `<div class="task-detail"><b>${escapeText(radar.label)}${radar.subLabel ? " · " + escapeText(radar.subLabel) : ""}</b><small>${new Date(task.time).toLocaleString("en-US")}</small>
+ <p>${escapeText(cleanTask(task.detail || task.text))}</p>${!a.active ? "<small>Room is asleep. This status is from the last monitoring check.</small>" : ""}</div>`
+        : `<p>Status: ${escapeText(radar.label)}. No task has been detected yet.</p>`) +
+      btn("room", "MessageSquare", "Open room", "primary", a.id),
   );
 }
 let canNotify = Ruang.completionAllowed?.() || false;
 function completionSettings() {
   return `<div class="row privacy">
- <button type="button" role="switch" aria-checked="${!!state.notifyDone}" data-act="notifyDone">Notifikasi tugas selesai<span aria-hidden="true"></span></button>
- <small>Untuk tugas baru di ruang aktif. Notifikasi hanya memuat nama akun. ${state.notifyDone && !canNotify ? "Izinkan notifikasi tugas di Android." : ""}</small>
- ${state.notifyDone && !canNotify ? btn("alerts", "Bell", "Atur izin Android", "soft") : ""}</div>`;
+ <button type="button" role="switch" aria-checked="${!!state.notifyDone}" data-act="notifyDone">Task completion notifications<span aria-hidden="true"></span></button>
+ <small>For new tasks in active rooms. Notifications only include the account name. ${state.notifyDone && !canNotify ? "Allow task notifications in Android." : ""}</small>
+ ${state.notifyDone && !canNotify ? btn("alerts", "Bell", "Manage Android permission", "soft") : ""}</div>`;
 }
 function checkRooms() {
   clearTimeout(diagnosticTimeout);
@@ -97,23 +97,23 @@ function quotaDiagnosticRow(a) {
   const live = quotaLive.get(a.key);
   const cached = sanitizeQuota(work?.quotas?.[a.key]);
   let cls = "quota-diag-muted";
-  let text = "Belum terbaca";
+  let text = "Not read yet";
   if (live?.status === "ok") {
     const src = formatQuotaSource(live.source);
     cls = "quota-diag-ok";
-    text = src ? "Terbaca (" + src + ")" : "Terbaca";
+    text = src ? "Read (" + src + ")" : "Read";
   } else if (live?.status === "unauthenticated") {
     cls = "quota-diag-err";
-    text = live.reason ? "Perlu login (" + live.reason + ")" : "Perlu login";
+    text = live.reason ? "Login required (" + live.reason + ")" : "Login required";
   } else if (live?.status === "error") {
     cls = "quota-diag-err";
-    text = live.reason ? "Gagal (" + live.reason + ")" : "Gagal";
+    text = live.reason ? "Failed (" + live.reason + ")" : "Failed";
   } else if (live?.status === "loading") {
-    text = "Membaca…";
+    text = "Reading…";
   } else if (cached) {
-    text = "Cache lokal (" + cached.remainingPercent + "%)";
+    text = "Local cache (" + cached.remainingPercent + "%)";
   }
-  return `<div class="between quota-diag" data-quota-diag="${a.id}"><span>Pembacaan kuota</span><strong class="${cls}">${escapeText(text)}</strong></div>`;
+  return `<div class="between quota-diag" data-quota-diag="${a.id}"><span>Quota reading</span><strong class="${cls}">${escapeText(text)}</strong></div>`;
 }
 function quotaDiagnosticSummary() {
   const rows = [];
@@ -125,51 +125,51 @@ function quotaDiagnosticSummary() {
     const code =
       live.reason ||
       (live.status === "unauthenticated" ? "login-diperlukan" : "tidak-diketahui");
-    rows.push(`<li><b>Profil ${a.id}</b>: <span>${escapeText(code)}</span></li>`);
+    rows.push(`<li><b>Profile ${a.id}</b>: <span>${escapeText(code)}</span></li>`);
   }
   if (!rows.length) return "";
-  return `<div class="quota-diag-summary" data-quota-summary><small>Diagnostik kuota aktif (kode alasan ringkas, tanpa data pribadi):</small><ul>${rows.join("")}</ul></div>`;
+  return `<div class="quota-diag-summary" data-quota-summary><small>Active quota diagnostics (short reason codes, no personal data):</small><ul>${rows.join("")}</ul></div>`;
 }
 function diagnosticRoom(a) {
   const d = diagnoses.get(a.key);
   const liveQuota = quotaLive.get(a.key);
   const errors = {
-    blocked: "Buka kembali muse.ai untuk memeriksa ruang ini.",
-    loading: "Halaman masih dimuat. Periksa lagi sebentar.",
-    missing: "Pemantauan belum tersambung. Muat ulang halaman Muse.",
-    timeout: "Tidak ada respons. Periksa koneksi dan coba lagi.",
+    blocked: "Reopen muse.ai to check this room.",
+    loading: "The page is still loading. Check again in a moment.",
+    missing: "Monitoring is not connected yet. Reload the Muse page.",
+    timeout: "No response. Check your connection and try again.",
   };
   const msg = !a.active
-    ? "Ruang tidur. Buka untuk memeriksa."
+    ? "Room is asleep. Open it to check."
     : !d
-      ? "Memeriksa…"
+      ? "Checking…"
       : d.reason
         ? errors[d.reason] || errors.missing
         : "";
   const rows = [
-    ["Halaman Muse", d?.page],
-    ["Kolom pesan", d?.composer],
-    ["Tombol kirim", d?.send],
-    ["Penanda tugas", d?.task],
-    ["Input berkas", d?.files],
+    ["Muse page", d?.page],
+    ["Message field", d?.composer],
+    ["Send button", d?.send],
+    ["Task indicator", d?.task],
+    ["File input", d?.files],
   ];
   const quotaRow = a.active && (!msg || liveQuota) ? quotaDiagnosticRow(a) : "";
   return `<article class="workbox diagnostic">${identity(a, 38, true)}
- ${msg ? `<p>${msg}</p>` : rows.map(([label, yes]) => `<div class="between"><span>${label}</span><strong class="${yes ? "done" : ""}">${yes ? "Terdeteksi" : "Belum terlihat"}</strong></div>`).join("")}
+ ${msg ? `<p>${msg}</p>` : rows.map(([label, yes]) => `<div class="between"><span>${label}</span><strong class="${yes ? "done" : ""}">${yes ? "Detected" : "Not visible yet"}</strong></div>`).join("")}
  ${quotaRow}
- ${btn("room", "ArrowUpRight", a.active ? "Buka ruang" : "Bangunkan dan buka", "soft full", a.id)}</article>`;
+ ${btn("room", "ArrowUpRight", a.active ? "Open room" : "Wake and open", "soft full", a.id)}</article>`;
 }
 function diagnostics() {
   const list = state.accounts.filter((a) => !focusRoom || a.id === focusRoom);
   return (
     title(
-      "Diagnostik akun",
-      "Periksa kontrol di halaman saat ini tanpa mengirim pesan.",
-      btn("recheck", "RefreshCw", "Periksa lagi", "primary"),
+      "Account diagnostics",
+      "Check the controls on the current page without sending a message.",
+      btn("recheck", "RefreshCw", "Check again", "primary"),
     ) +
-    `<p class="diag-note">Beberapa kontrol baru muncul setelah login, mengetik, atau membuka percakapan. Pemeriksaan ini tidak memastikan keberhasilan pengiriman.</p>
- ${focusRoom ? btn("checkAccount", "Users", "Semua akun", "border import-skill", 0) : ""}
- <div class="panels">${list.map(diagnosticRoom).join("") || empty("Tambahkan akun terlebih dahulu.")}</div>`
+    `<p class="diag-note">Some controls only appear after logging in, typing, or opening a conversation. This check does not guarantee successful delivery.</p>
+ ${focusRoom ? btn("checkAccount", "Users", "All accounts", "border import-skill", 0) : ""}
+ <div class="panels">${list.map(diagnosticRoom).join("") || empty("Add an account first.")}</div>`
   );
 }
 function updateAction(act, id) {
@@ -186,7 +186,7 @@ function updateAction(act, id) {
         clearSnippetMemory();
         if (!stored()) {
           notice(
-            "Cuplikan di memori dihapus, tetapi salinan di penyimpanan belum terhapus.",
+            "Snippets in memory were deleted, but the stored copy has not been deleted yet.",
           );
         }
       }
@@ -195,12 +195,12 @@ function updateAction(act, id) {
     }
     case "restore":
       confirmAction(
-        "Pulihkan profil lokal?",
-        "Ruang yang masih tersedia akan dicocokkan dengan profil perangkat (maksimal " +
+        "Restore local profiles?",
+        "Rooms that are still available will be matched with device profiles (up to " +
           MAX_ACCOUNTS +
-          " akun). Ruang tanpa label perlu dinamai lagi. Periksa akun saat membukanya.",
+          " accounts). Unlabeled rooms will need to be named again. Check each account when you open it.",
         "restoreNow",
-        "Pulihkan",
+        "Restore",
       );
       break;
     case "restoreNow": {
@@ -215,7 +215,7 @@ function updateAction(act, id) {
         }
         const id = state.next++;
         state.accounts.push({
-          name: "Profil " + id,
+          name: "Profile " + id,
           id,
           key,
           email: "",
@@ -226,7 +226,7 @@ function updateAction(act, id) {
         });
       }
       if (!state.accounts.length) {
-        notice("Profil belum ditemukan. Data lama tetap dipertahankan.");
+        notice("No profiles found yet. Existing data has been kept.");
         break;
       }
       recovery = false;
@@ -243,21 +243,21 @@ function updateAction(act, id) {
       go("home");
       if (skippedLimit > 0) {
         notice(
-          "Batas maksimal " +
+          "Maximum limit of " +
             MAX_ACCOUNTS +
-            " akun tercapai. " +
+            " accounts reached. " +
             skippedLimit +
-            " profil lokal lainnya tidak ikut dimuat.",
+            " other local profiles were not loaded.",
         );
       }
       break;
     }
     case "wipe":
       confirmAction(
-        "Hapus riwayat aktivitas?",
-        "Bersihkan log, statistik, aktivitas terakhir dan riwayat Broadcast lokal. Akun, Skill dan isi percakapan di Muse tetap ada.",
+        "Delete activity history?",
+        "Clear local logs, statistics, latest activity, and Broadcast history. Accounts, Skills, and conversation content in Muse will remain.",
         "confirmWipe",
-        "Hapus",
+        "Delete",
       );
       break;
     case "task":
@@ -284,11 +284,11 @@ function updateAction(act, id) {
       const targets = sleeping.slice(0, MAX_ACCOUNTS);
       if (sleeping.length > MAX_ACCOUNTS) {
         notice(
-          "Maksimal " +
+          "A maximum of " +
             MAX_ACCOUNTS +
-            " ruang dibangunkan sekaligus (" +
+            " rooms are woken at once (" +
             (sleeping.length - MAX_ACCOUNTS) +
-            " akun lainnya tidak dibangunkan).",
+            " other accounts were not woken).",
         );
       }
       command("wakeAll", targets);
@@ -296,16 +296,16 @@ function updateAction(act, id) {
     }
     case "sleepAll":
       confirmAction(
-        "Tidurkan semua ruang?",
-        "Pemantauan ruang yang ditidurkan akan berhenti. Ruang yang dijaga, sibuk, menunggu izin atau belum bisa diperiksa tetap terbuka. Simpan draf penting dahulu.",
+        "Put all rooms to sleep?",
+        "Monitoring will stop for rooms put to sleep. Rooms that are kept active, busy, waiting for permission, or not yet checkable will stay open. Save important drafts first.",
         "confirmSleep",
-        "Tidurkan",
+        "Put to sleep",
       );
       break;
     case "confirmSleep": {
       filter = "all";
       const active = state.accounts.filter((a) => a.active && !a.keep && !protectedTask(a));
-      if (!active.length) notice("Belum ada ruang yang aman untuk ditidurkan bersama.");
+      if (!active.length) notice("There are no rooms that can safely be put to sleep together yet.");
       for (let i = 0; i < active.length; i += MAX_ACCOUNTS) {
         command("sleepAll", active.slice(i, i + MAX_ACCOUNTS));
       }
@@ -316,10 +316,10 @@ function updateAction(act, id) {
       break;
     case "deleteHistory":
       confirmAction(
-        "Hapus riwayat Broadcast?",
-        "Riwayat Broadcast dan salinan teks terkait di aktivitas terakhir akan dihapus. Log Harian tetap memuat status pengiriman.",
+        "Delete Broadcast history?",
+        "Broadcast history and related text copies in latest activity will be deleted. The Daily Log will still contain delivery statuses.",
         "confirmHistory",
-        "Hapus",
+        "Delete",
       );
       break;
     case "confirmWipe":
@@ -328,7 +328,7 @@ function updateAction(act, id) {
         batches.some((b) => Object.values(b.states).includes("sending")) &&
         act === "confirmWipe"
       ) {
-        notice("Tunggu pengiriman selesai sebelum menghapus aktivitas.");
+        notice("Wait for delivery to finish before deleting activity.");
         break;
       }
       const before = { ...work },
@@ -367,7 +367,7 @@ function updateAction(act, id) {
       if (!stored(wipe)) {
         Object.assign(work, before);
         batches = previous;
-        notice("Gagal menghapus riwayat.");
+        notice("Failed to delete history.");
         break;
       }
       if (draft.failedOnly) {
@@ -376,7 +376,7 @@ function updateAction(act, id) {
       }
       confirmation = null;
       render();
-      notice("Riwayat dihapus.");
+      notice("History deleted.");
       break;
     }
     default:
@@ -403,7 +403,7 @@ function retryBatch(id) {
   const b = batches.find((item) => item.id === id);
   if (!b || b.skill || !failedIds(b).length) return;
   if (draft.text || draft.files.length || reading)
-    return notice("Selesaikan atau kosongkan draf Broadcast terlebih dahulu.");
+    return notice("Finish or clear the Broadcast draft first.");
   draft = {
     text: b.message || "",
     recipients: failedIds(b),
@@ -416,11 +416,11 @@ function retryBatch(id) {
   $("#broadcastText").focus();
   if (!draft.text)
     return notice(
-      "Tulis ulang perintah. Hanya hasil pengiriman yang disimpan.",
+      "Rewrite the command. Only delivery results are saved.",
     );
   notice(
     b.attachments
-      ? "Pilih ulang lampiran sebelum mengirim."
-      : "Tujuan yang gagal sudah dipilih. Periksa pesan sebelum mengirim.",
+      ? "Reselect the attachments before sending."
+      : "The failed recipients have been selected. Check the message before sending.",
   );
 }

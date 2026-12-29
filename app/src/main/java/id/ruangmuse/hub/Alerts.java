@@ -25,12 +25,12 @@ final class Alerts {
     Alerts(MainActivity activity){
         this.activity=activity;
         manager=activity.getSystemService(NotificationManager.class);
-        NotificationChannel channel=new NotificationChannel(CHANNEL,"Persetujuan Muse",NotificationManager.IMPORTANCE_DEFAULT);
+        NotificationChannel channel=new NotificationChannel(CHANNEL,"Muse Approvals",NotificationManager.IMPORTANCE_DEFAULT);
         channel.setShowBadge(true);
         manager.createNotificationChannel(channel);
-        manager.createNotificationChannel(new NotificationChannel(FINISHED,"Tugas selesai",NotificationManager.IMPORTANCE_DEFAULT));
-        manager.createNotificationChannel(new NotificationChannel(DOWNLOADS,"Unduhan selesai",NotificationManager.IMPORTANCE_DEFAULT));
-        manager.createNotificationChannel(new NotificationChannel(DOWNLOAD_PROGRESS,"Progres unduhan",NotificationManager.IMPORTANCE_LOW));
+        manager.createNotificationChannel(new NotificationChannel(FINISHED,"Task completed",NotificationManager.IMPORTANCE_DEFAULT));
+        manager.createNotificationChannel(new NotificationChannel(DOWNLOADS,"Download complete",NotificationManager.IMPORTANCE_DEFAULT));
+        manager.createNotificationChannel(new NotificationChannel(DOWNLOAD_PROGRESS,"Download progress",NotificationManager.IMPORTANCE_LOW));
         manager.cancel(41);
         enabled=allowed();
     }
@@ -47,7 +47,7 @@ final class Alerts {
         NotificationChannel ch=manager.getNotificationChannel(DOWNLOAD_PROGRESS);
         if(ch==null || ch.getImportance()==NotificationManager.IMPORTANCE_NONE)return;
         Notification.Builder b=new Notification.Builder(activity,DOWNLOAD_PROGRESS)
-            .setContentTitle("Mengunduh "+filename)
+            .setContentTitle("Downloading "+filename)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setSmallIcon(R.drawable.approval)
             .setOngoing(true)
@@ -56,7 +56,7 @@ final class Alerts {
             int pct=(int)Math.min(100L,(downloaded*100L)/total);
             b.setProgress(100,pct,false).setContentText(pct+"%");
         }else{
-            b.setProgress(0,0,true).setContentText("Mengunduh…");
+            b.setProgress(0,0,true).setContentText("Downloading…");
         }
         try{manager.notify("dl-prog",notifId,b.build());}catch(SecurityException ignored){}
     }
@@ -74,7 +74,7 @@ final class Alerts {
         Intent i=new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS);
         PendingIntent tap=PendingIntent.getActivity(activity,3,i,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         Notification n=new Notification.Builder(activity,DOWNLOADS)
-            .setContentTitle("Unduhan selesai")
+            .setContentTitle("Download complete")
             .setContentText(filename)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setSmallIcon(R.drawable.approval)
@@ -87,8 +87,8 @@ final class Alerts {
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent tap=PendingIntent.getActivity(activity,2,i,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         Notification n=new Notification.Builder(activity,FINISHED)
-            .setContentTitle(name+" · Tugas selesai")
-            .setContentText("Ketuk untuk melihat Log Harian.")
+            .setContentTitle(name+" · Task completed")
+            .setContentText("Tap to view the Daily Log.")
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setSmallIcon(R.drawable.approval)
             .setContentIntent(tap).setAutoCancel(true).build();
@@ -102,7 +102,7 @@ final class Alerts {
         }else{
             Intent settings=new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                 .putExtra(Settings.EXTRA_APP_PACKAGE,activity.getPackageName());
-            try{activity.startActivity(settings);}catch(ActivityNotFoundException e){activity.toast("Buka izin notifikasi di pengaturan Android.");}
+            try{activity.startActivity(settings);}catch(ActivityNotFoundException e){activity.toast("Open notification permission in Android settings.");}
         }
     }
     void refresh(){
@@ -122,8 +122,8 @@ final class Alerts {
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent tap=PendingIntent.getActivity(activity,1,i,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         Notification n=new Notification.Builder(activity,CHANNEL)
-            .setContentTitle("Persetujuan Muse")
-            .setContentText(count+" permintaan menunggu tinjauan")
+            .setContentTitle("Muse Approvals")
+            .setContentText(count+" requests awaiting review")
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setSmallIcon(R.drawable.approval)
             .setNumber(count).setContentIntent(tap).setAutoCancel(true).setOnlyAlertOnce(true).build();

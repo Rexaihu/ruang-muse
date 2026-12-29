@@ -27,7 +27,7 @@ final class CollectionFiles {
         try { owner.startActivityForResult(intent, REQUEST); }
         catch (RuntimeException e) {
             kind = body = null;
-            owner.toast("Pemilih berkas tidak tersedia.");
+            owner.toast("File picker is not available.");
         }
     }
 
@@ -38,7 +38,7 @@ final class CollectionFiles {
         if (type == null || status != Activity.RESULT_OK) return true;
         Uri uri = data == null ? null : data.getData();
         if (uri == null || !"content".equals(uri.getScheme())) {
-            owner.toast("Lokasi berkas tidak didukung.");
+            owner.toast("Unsupported file location.");
             return true;
         }
         new Thread(() -> {
@@ -50,7 +50,7 @@ final class CollectionFiles {
                         if (out == null) throw new IOException();
                         out.write(bytes);
                     }
-                    owner.runOnUiThread(() -> owner.toast("Koleksi diekspor."));
+                    owner.runOnUiThread(() -> owner.toast("Collection exported."));
                 } else {
                     try (InputStream in = owner.getContentResolver().openInputStream(uri)) {
                         if (in == null) throw new IOException();
@@ -67,7 +67,7 @@ final class CollectionFiles {
                     }
                 }
             } catch (IOException | RuntimeException error) {
-                owner.runOnUiThread(() -> owner.toast("Gagal memproses koleksi. Batas 8 MiB."));
+                owner.runOnUiThread(() -> owner.toast("Failed to process the collection. Limit is 8 MiB."));
             }
         }, "collection-files").start();
         return true;

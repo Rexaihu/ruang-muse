@@ -156,16 +156,16 @@ function buildExportPayload(st) {
 }
 
 function validateBackupPayloadJS(raw) {
-  if (!isRecord(raw)) return { ok: false, error: "Isi backup tidak valid." };
+  if (!isRecord(raw)) return { ok: false, error: "Backup contents are invalid." };
   if (!isRecord(raw.settings))
-    return { ok: false, error: "Bagian pengaturan backup tidak ditemukan." };
+    return { ok: false, error: "Backup settings section not found." };
   if (!Array.isArray(raw.accounts))
-    return { ok: false, error: "Daftar akun backup tidak valid." };
+    return { ok: false, error: "Backup account list is invalid." };
   if (raw.accounts.length > BACKUP_LIMITS.maxAccounts) {
     return {
       ok: false,
       error:
-        "Jumlah akun melebihi batas maksimal (" +
+        "Number of accounts exceeds the maximum limit (" +
         BACKUP_LIMITS.maxAccounts +
         ").",
     };
@@ -178,37 +178,37 @@ function validateBackupPayloadJS(raw) {
   for (let i = 0; i < raw.accounts.length; i++) {
     const a = raw.accounts[i];
     if (!isRecord(a))
-      return { ok: false, error: "Entri akun ke-" + (i + 1) + " tidak valid." };
+      return { ok: false, error: "Account entry " + (i + 1) + " is invalid." };
     if (!Number.isSafeInteger(a.id) || a.id <= 0 || a.id > 1000000) {
-      return { ok: false, error: "ID akun ke-" + (i + 1) + " tidak valid." };
+      return { ok: false, error: "ID of account " + (i + 1) + " is invalid." };
     }
     if (accountIds.has(a.id))
-      return { ok: false, error: "Ditemukan ID akun duplikat dalam backup." };
+      return { ok: false, error: "Duplicate account ID found in backup." };
     accountIds.add(a.id);
 
     if (typeof a.name !== "string" || hasForbiddenNameChars(a.name)) {
-      return { ok: false, error: "Nama akun ke-" + (i + 1) + " tidak valid." };
+      return { ok: false, error: "Name of account " + (i + 1) + " is invalid." };
     }
     const name = a.name.trim();
     if (!name || name.length > BACKUP_LIMITS.maxAccountName) {
       return {
         ok: false,
         error:
-          "Panjang nama akun harus 1-" +
+          "Account name length must be 1-" +
           BACKUP_LIMITS.maxAccountName +
-          " karakter.",
+          " characters.",
       };
     }
 
     const rawEmail = a.email == null ? "" : a.email;
     if (typeof rawEmail !== "string" || hasForbiddenNameChars(rawEmail)) {
-      return { ok: false, error: "Email akun ke-" + (i + 1) + " tidak valid." };
+      return { ok: false, error: "Email of account " + (i + 1) + " is invalid." };
     }
     const email = rawEmail.trim();
     if (email && !isValidEmailJS(email)) {
       return {
         ok: false,
-        error: "Format email akun ke-" + (i + 1) + " tidak valid.",
+        error: "Email format of account " + (i + 1) + " is invalid.",
       };
     }
     if (email) {
@@ -216,7 +216,7 @@ function validateBackupPayloadJS(raw) {
       if (emails.has(lower)) {
         return {
           ok: false,
-          error: "Ditemukan email akun duplikat dalam backup.",
+          error: "Duplicate account email found in backup.",
         };
       }
       emails.add(lower);
@@ -225,34 +225,34 @@ function validateBackupPayloadJS(raw) {
     if (!Number.isSafeInteger(a.pic) || a.pic < 1 || a.pic > 6) {
       return {
         ok: false,
-        error: "Avatar bawaan akun ke-" + (i + 1) + " tidak valid.",
+        error: "Default avatar of account " + (i + 1) + " is invalid.",
       };
     }
     const rawPhoto = a.photo == null ? "" : a.photo;
     if (typeof rawPhoto !== "string") {
       return {
         ok: false,
-        error: "Nama berkas avatar akun ke-" + (i + 1) + " tidak valid.",
+        error: "Avatar file name of account " + (i + 1) + " is invalid.",
       };
     }
     if (rawPhoto !== "" && !isSafeAvatarName(rawPhoto)) {
-      return { ok: false, error: "Nama berkas avatar tidak aman ditolak." };
+      return { ok: false, error: "Unsafe avatar file name rejected." };
     }
     const backupId = a.backupId ?? "";
     if (backupId !== "" && (!validBackupId(backupId) || backupIds.has(backupId)))
-      return { ok: false, error: "ID profil backup tidak valid atau duplikat." };
+      return { ok: false, error: "Backup profile ID is invalid or duplicated." };
     if (backupId) backupIds.add(backupId);
     const rawAvatarColor = a.avatarColor == null ? "" : a.avatarColor;
     if (typeof rawAvatarColor !== "string") {
       return {
         ok: false,
-        error: "Warna avatar akun ke-" + (i + 1) + " tidak valid.",
+        error: "Avatar color of account " + (i + 1) + " is invalid.",
       };
     }
     if (rawAvatarColor !== "" && !AVATAR_COLOR_SET.has(rawAvatarColor)) {
       return {
         ok: false,
-        error: "Pilihan warna avatar akun ke-" + (i + 1) + " tidak dikenali.",
+        error: "Avatar color choice of account " + (i + 1) + " is not recognized.",
       };
     }
     accounts.push({
@@ -269,12 +269,12 @@ function validateBackupPayloadJS(raw) {
   const watched = [];
   if (raw.watched !== undefined && raw.watched !== null) {
     if (!Array.isArray(raw.watched))
-      return { ok: false, error: "Daftar pantau backup tidak valid." };
+      return { ok: false, error: "Backup watch list is invalid." };
     if (raw.watched.length > BACKUP_LIMITS.maxWatched) {
       return {
         ok: false,
         error:
-          "Daftar pantau melebihi batas maksimal (" +
+          "Watch list exceeds the maximum limit (" +
           BACKUP_LIMITS.maxWatched +
           ").",
       };
@@ -284,7 +284,7 @@ function validateBackupPayloadJS(raw) {
       if (!Number.isSafeInteger(id) || !accountIds.has(id)) {
         return {
           ok: false,
-          error: "Daftar pantau merujuk akun yang tidak ada.",
+          error: "Watch list refers to a nonexistent account.",
         };
       }
       if (!seen.has(id)) {
@@ -297,12 +297,12 @@ function validateBackupPayloadJS(raw) {
   const skills = [];
   if (raw.skills !== undefined && raw.skills !== null) {
     if (!Array.isArray(raw.skills))
-      return { ok: false, error: "Daftar Skill backup tidak valid." };
+      return { ok: false, error: "Backup Skill list is invalid." };
     if (raw.skills.length > BACKUP_LIMITS.maxSkills) {
       return {
         ok: false,
         error:
-          "Jumlah Skill melebihi batas maksimal (" +
+          "Number of Skills exceeds the maximum limit (" +
           BACKUP_LIMITS.maxSkills +
           ").",
       };
@@ -312,12 +312,12 @@ function validateBackupPayloadJS(raw) {
       if (!isRecord(s))
         return {
           ok: false,
-          error: "Entri Skill ke-" + (i + 1) + " tidak valid.",
+          error: "Skill entry " + (i + 1) + " is invalid.",
         };
       if (typeof s.name !== "string" || hasForbiddenNameChars(s.name)) {
         return {
           ok: false,
-          error: "Nama Skill ke-" + (i + 1) + " tidak valid.",
+          error: "Name of Skill " + (i + 1) + " is invalid.",
         };
       }
       const name = s.name.trim();
@@ -325,15 +325,15 @@ function validateBackupPayloadJS(raw) {
         return {
           ok: false,
           error:
-            "Panjang nama Skill harus 1-" +
+            "Skill name length must be 1-" +
             BACKUP_LIMITS.maxSkillName +
-            " karakter.",
+            " characters.",
         };
       }
       if (typeof s.text !== "string" || s.text.includes("\0")) {
         return {
           ok: false,
-          error: "Isi Skill ke-" + (i + 1) + " tidak valid.",
+          error: "Contents of Skill " + (i + 1) + " is invalid.",
         };
       }
       const text = s.text;
@@ -341,16 +341,16 @@ function validateBackupPayloadJS(raw) {
         return {
           ok: false,
           error:
-            "Panjang isi Skill harus 1-" +
+            "Skill content length must be 1-" +
             BACKUP_LIMITS.maxSkillText +
-            " karakter.",
+            " characters.",
         };
       }
       const from = s.from == null ? 0 : s.from;
       if (!Number.isSafeInteger(from) || (from !== 0 && !accountIds.has(from))) {
         return {
           ok: false,
-          error: "Sumber Skill ke-" + (i + 1) + " merujuk akun yang tidak ada.",
+          error: "Source of Skill " + (i + 1) + " refers to a nonexistent account.",
         };
       }
       const revision = s.revision == null ? 1 : s.revision;
@@ -361,22 +361,22 @@ function validateBackupPayloadJS(raw) {
       ) {
         return {
           ok: false,
-          error: "Nomor revisi Skill ke-" + (i + 1) + " tidak valid.",
+          error: "Revision number of Skill " + (i + 1) + " is invalid.",
         };
       }
       const links = [];
       if (s.links !== undefined && s.links !== null) {
         if (!Array.isArray(s.links))
-          return { ok: false, error: "Tautan Skill tidak valid." };
+          return { ok: false, error: "Skill links are invalid." };
         if (s.links.length > BACKUP_LIMITS.maxAccounts) {
-          return { ok: false, error: "Tautan Skill melebihi batas akun." };
+          return { ok: false, error: "Skill links exceed the account limit." };
         }
         const seenLinks = new Set();
         for (const lid of s.links) {
           if (!Number.isSafeInteger(lid) || !accountIds.has(lid)) {
             return {
               ok: false,
-              error: "Tautan Skill merujuk akun yang tidak ada.",
+              error: "Skill links refer to a nonexistent account.",
             };
           }
           if (lid !== from && !seenLinks.has(lid)) {
@@ -394,42 +394,42 @@ function validateBackupPayloadJS(raw) {
   if (typeof rawName !== "string" || hasForbiddenNameChars(rawName)) {
     return {
       ok: false,
-      error: "Nama tampilan pada pengaturan backup tidak valid.",
+      error: "Display name in backup settings is invalid.",
     };
   }
   const displayName = rawName.trim();
   if (displayName.length > BACKUP_LIMITS.maxDisplayName) {
     return {
       ok: false,
-      error: "Nama tampilan melebihi batas panjang yang diizinkan.",
+      error: "Display name exceeds the allowed length limit.",
     };
   }
   if (st.view !== "grid" && st.view !== "list") {
-    return { ok: false, error: "Mode tampilan backup tidak valid." };
+    return { ok: false, error: "Backup display mode is invalid." };
   }
   if (st.panels !== 2 && st.panels !== 4) {
-    return { ok: false, error: "Jumlah panel pantau harus 2 atau 4." };
+    return { ok: false, error: "Number of watch panels must be 2 or 4." };
   }
   for (const bKey of ["dark", "notifyDone", "snippets"]) {
     if (st[bKey] !== undefined && typeof st[bKey] !== "boolean") {
-      return { ok: false, error: "Pengaturan '" + bKey + "' harus boolean." };
+      return { ok: false, error: "Setting '" + bKey + "' must be a boolean." };
     }
   }
   if (st.rules !== undefined && st.rules !== null) {
     if (!isRecord(st.rules))
-      return { ok: false, error: "Aturan Auto Approve backup tidak valid." };
+      return { ok: false, error: "Backup Auto Approve rules are invalid." };
     const entries = Object.entries(st.rules);
     if (entries.length > BACKUP_LIMITS.allowedRules.length) {
       return {
         ok: false,
-        error: "Jumlah aturan Auto Approve melebihi batas.",
+        error: "Number of Auto Approve rules exceeds the limit.",
       };
     }
     for (const [k, v] of entries) {
       if (!BACKUP_LIMITS.allowedRules.includes(k) || typeof v !== "boolean") {
         return {
           ok: false,
-          error: "Aturan Auto Approve tidak dikenali dalam backup.",
+          error: "Unrecognized Auto Approve rule in backup.",
         };
       }
     }
@@ -478,7 +478,7 @@ function applyBackupPlan(
   uuidFn = () => crypto.randomUUID(),
 ) {
   if (strategy !== "merge" && strategy !== "replace") {
-    return { ok: false, error: "Mode pemulihan tidak valid." };
+    return { ok: false, error: "Invalid restore mode." };
   }
   const checked = validateBackupPayloadJS(rawPayload);
   if (!checked.ok) return checked;
@@ -578,7 +578,7 @@ function applyBackupPlan(
       if ((byId && byEmail && byId !== byEmail) ||
           (byId && emailLower && byId.email && byId.email.toLowerCase() !== emailLower) ||
           [...idMap.values()].includes(match.id)) {
-        return { ok: false, error: "Identitas profil bertentangan. Periksa email dan data backup sebelum menggabungkan." };
+        return { ok: false, error: "Profile identities conflict. Check the email and backup data before merging." };
       }
       idMap.set(a.id, match.id);
       skippedAccounts++;
@@ -588,9 +588,9 @@ function applyBackupPlan(
       return {
         ok: false,
         error:
-          "Total akun setelah gabung melebihi batas maksimal (" +
+          "Total accounts after merging exceeds the maximum limit (" +
           BACKUP_LIMITS.maxAccounts +
-          "). Hapus sebagian akun atau gunakan mode Ganti.",
+          "). Delete some accounts or use Replace mode.",
       };
     }
     const newId = nextId++;
@@ -628,7 +628,7 @@ function applyBackupPlan(
       return {
         ok: false,
         error:
-          "Total Skill setelah gabung melebihi batas maksimal (" +
+          "Total Skills after merging exceeds the maximum limit (" +
           BACKUP_LIMITS.maxSkills +
           ").",
       };
@@ -688,46 +688,46 @@ let updateInfo = {
 
 function backupSettingsSection() {
   return `<div class="settings-section">
-    <h3>Backup &amp; Pulihkan</h3>
-    <p>Ekspor daftar akun (nama, email label, avatar), Skill Tim, dan pengaturan ke berkas JSON berversi (batas berkas 5 MB: maks. 50 akun, 100 Skill, avatar lokal &le; 128 KB/akun).</p>
-    <small class="backup-warn"><b>Sesi login dan cookie tidak ikut ter-backup</b> karena tidak portabel dan berbahaya diekspor. Setelah pulihkan, login ulang di tiap akun Muse.</small>
+    <h3>Backup &amp; Restore</h3>
+    <p>Export your account list (name, email label, avatar), Team Skills, and settings to a versioned JSON file (5 MB file limit: max. 50 accounts, 100 Skills, local avatar &le; 128 KB/account).</p>
+    <small class="backup-warn"><b>Login sessions and cookies are not backed up</b> because they are not portable and are dangerous to export. After restoring, log in again to each Muse account.</small>
     <div class="row settings-actions">
-      ${btn("backupExport", "Archive", "Ekspor Backup", "soft")}
-      ${btn("backupImport", "FolderOpen", "Pulihkan Backup", "border")}
+      ${btn("backupExport", "Archive", "Export Backup", "soft")}
+      ${btn("backupImport", "FolderOpen", "Restore Backup", "border")}
     </div>
   </div>`;
 }
 
 function updateSettingsSection() {
-  let summary = "Periksa apakah ada rilis Ruang Muse yang lebih baru di GitHub.";
+  let summary = "Check whether a newer Ruang Muse release is available on GitHub.";
   if (updateInfo.status === "checking") {
-    summary = "Memeriksa versi terbaru di GitHub…";
+    summary = "Checking for the latest version on GitHub…";
   } else if (updateInfo.status === "upToDate") {
     summary =
-      "Aplikasi sudah versi terbaru (v" +
+      "The app is already up to date (v" +
       escapeText(updateInfo.current || appVersion) +
       (updateInfo.latest
-        ? " · rilis GitHub v" + escapeText(updateInfo.latest)
+        ? " · GitHub release v" + escapeText(updateInfo.latest)
         : "") +
       ").";
   } else if (updateInfo.status === "available") {
     summary =
-      "Tersedia versi baru: v" +
+      "New version available: v" +
       escapeText(updateInfo.latest) +
-      " (terpasang v" +
+      " (installed v" +
       escapeText(updateInfo.current || appVersion) +
       ").";
   } else if (updateInfo.status === "error") {
-    summary = escapeText(updateInfo.message || "Gagal memeriksa update.");
+    summary = escapeText(updateInfo.message || "Failed to check for updates.");
   }
   return `<div class="settings-section">
-    <div class="between"><h3>Pembaruan Aplikasi</h3><small>v${escapeText(appVersion)}</small></div>
+    <div class="between"><h3>App Update</h3><small>v${escapeText(appVersion)}</small></div>
     <p class="${updateInfo.status === "error" ? "danger" : updateInfo.status === "available" ? "done" : ""}">${summary}</p>
     <div class="row settings-actions">
-      ${btn("checkUpdate", "RefreshCw", updateInfo.checking ? "Memeriksa…" : "Cek update", "soft")}
-      ${updateInfo.status === "available" && updateInfo.url ? btn("openRelease", "SquareArrowOutUpRight", "Buka halaman rilis", "primary") : ""}
+      ${btn("checkUpdate", "RefreshCw", updateInfo.checking ? "Checking…" : "Check for updates", "soft")}
+      ${updateInfo.status === "available" && updateInfo.url ? btn("openRelease", "SquareArrowOutUpRight", "Open release page", "primary") : ""}
     </div>
-    <small>Pengecekan berjalan di native Android (dasbor tetap tanpa jaringan). Pemasangan dilakukan manual dari halaman rilis.</small>
+    <small>Checking runs in native Android (the dashboard stays offline). Installation is done manually from the release page.</small>
   </div>`;
 }
 
@@ -735,27 +735,27 @@ function showExportDialog() {
   const invalid = state.accounts.find(a => a.email && !isValidEmailJS(a.email));
   if (invalid) {
     showDialog(
-      "Periksa email sebelum ekspor",
-      "<p>Perbaiki atau kosongkan label email untuk profil " + invalid.id +
-      " (" + escapeText(invalid.name) + "), lalu pilih Ekspor Backup lagi.</p>" +
-      btn("edit", "", "Edit akun", "primary", invalid.id),
+      "Check email before exporting",
+      "<p>Fix or clear the email label for profile " + invalid.id +
+      " (" + escapeText(invalid.name) + "), then choose Export Backup again.</p>" +
+      btn("edit", "", "Edit account", "primary", invalid.id),
     );
     return;
   }
   showDialog(
-    "Ekspor Backup",
+    "Export Backup",
     `<form id="backupExportForm">
-      <p>Berkas berisi daftar akun (nama, email label, avatar), Skill Tim, dan pengaturan. Batas total berkas <b>5 MB</b> (maks. 50 akun, 100 Skill, avatar lokal &le; 128 KB/akun). <b>Sesi login dan cookie tidak ikut diekspor</b>; setelah pulihkan, login ulang tiap akun.</p>
-      <label>Kata sandi enkripsi (disarankan, AES-GCM + PBKDF2 600.000 iterasi)
-        <input type="password" name="password" autocomplete="new-password" maxlength="128" placeholder="Minimal 10 karakter (kosongkan jika tanpa sandi)">
+      <p>The file contains your account list (name, email label, avatar), Team Skills, and settings. Total file limit <b>5 MB</b> (max. 50 accounts, 100 Skills, local avatar &le; 128 KB/account). <b>Login sessions and cookies are not exported</b>; after restoring, log in again to each account.</p>
+      <label>Encryption password (recommended, AES-GCM + PBKDF2 600,000 iterations)
+        <input type="password" name="password" autocomplete="new-password" maxlength="128" placeholder="At least 10 characters (leave blank for no password)">
       </label>
-      <label>Ulangi kata sandi
-        <input type="password" name="confirm" autocomplete="new-password" maxlength="128" placeholder="Ulangi kata sandi">
+      <label>Repeat password
+        <input type="password" name="confirm" autocomplete="new-password" maxlength="128" placeholder="Repeat password">
       </label>
-      <small class="backup-warn">Jika kata sandi dikosongkan, berkas JSON disimpan <b>tanpa enkripsi</b> dan isinya dapat dibaca siapa pun yang memiliki berkas tersebut.</small>
-      <label class="backup-check"><input type="checkbox" name="allowPlain"><span>Saya paham risikonya jika menyimpan tanpa kata sandi</span></label>
+      <small class="backup-warn">If the password is left blank, the JSON file is saved <b>without encryption</b> and its contents can be read by anyone who has the file.</small>
+      <label class="backup-check"><input type="checkbox" name="allowPlain"><span>I understand the risk of saving without a password</span></label>
       <small class="error" role="alert"></small>
-      <div class="row confirm">${btn("close", "", "Batal", "border")}<button class="primary">Simpan Berkas</button></div>
+      <div class="row confirm">${btn("close", "", "Cancel", "border")}<button class="primary">Save File</button></div>
     </form>`,
   );
 }
@@ -763,14 +763,14 @@ function showExportDialog() {
 function showDecryptDialog(importId, errMsg = "") {
   backupSession = { kind: "decrypt", importId };
   showDialog(
-    "Backup Terenkripsi",
+    "Encrypted Backup",
     `<form id="backupDecryptForm" data-import-id="${escapeText(importId)}">
-      <p>Berkas backup ini dilindungi enkripsi AES-GCM. Masukkan kata sandi untuk membukanya.</p>
-      <label>Kata sandi backup
-        <input type="password" name="password" required autocomplete="off" maxlength="128" placeholder="Masukkan kata sandi">
+      <p>This backup file is protected with AES-GCM encryption. Enter the password to open it.</p>
+      <label>Backup password
+        <input type="password" name="password" required autocomplete="off" maxlength="128" placeholder="Enter password">
       </label>
       <small class="error" role="alert">${escapeText(errMsg)}</small>
-      <div class="row confirm">${btn("backupCancel", "", "Batal", "border")}<button class="primary">Buka Backup</button></div>
+      <div class="row confirm">${btn("backupCancel", "", "Cancel", "border")}<button class="primary">Open Backup</button></div>
     </form>`,
   );
 }
@@ -797,8 +797,8 @@ function showPreviewDialog(ev) {
   );
   const accountLine = shownAccounts.length
     ? shownAccounts.join(", ") +
-      (extraAccounts > 0 ? " dan " + extraAccounts + " lainnya" : "")
-    : "Tidak ada akun";
+      (extraAccounts > 0 ? " and " + extraAccounts + " more" : "")
+    : "No accounts";
 
   const skillList = Array.isArray(ev.skillNames) ? ev.skillNames : [];
   const extraSkills = Math.max(
@@ -807,20 +807,20 @@ function showPreviewDialog(ev) {
   );
   const skillLine = skillList.length
     ? skillList.map(escapeText).join(", ") +
-      (extraSkills > 0 ? " dan " + extraSkills + " lainnya" : "")
-    : "Tidak ada Skill";
+      (extraSkills > 0 ? " and " + extraSkills + " more" : "")
+    : "No Skills";
 
   const s = isRecord(ev.settings) ? ev.settings : null;
   const settingsLine = s
     ? [
-        s.name ? "Nama: " + escapeText(s.name) : "Nama: (kosong)",
-        "Tema: " + (s.dark ? "Gelap" : "Terang"),
-        "Tampilan: " + (s.view === "list" ? "Daftar" : "Grid"),
-        "Panel: " + (s.panels === 4 ? "4" : "2"),
-        "Notifikasi selesai: " + (s.notifyDone ? "Ya" : "Tidak"),
-        "Cuplikan: " + (s.snippets ? "Ya" : "Tidak"),
+        s.name ? "Name: " + escapeText(s.name) : "Name: (empty)",
+        "Theme: " + (s.dark ? "Dark" : "Light"),
+        "View: " + (s.view === "list" ? "List" : "Grid"),
+        "Panels: " + (s.panels === 4 ? "4" : "2"),
+        "Completion notifications: " + (s.notifyDone ? "Yes" : "No"),
+        "Snippets: " + (s.snippets ? "Yes" : "No"),
       ].join(" · ")
-    : "Mengikuti berkas (mode Ganti)";
+    : "Follows the file (Replace mode)";
 
   const fileRules = Array.isArray(ev.fileActiveRules)
     ? ev.fileActiveRules.filter((k) => BACKUP_LIMITS.allowedRules.includes(k))
@@ -829,43 +829,43 @@ function showPreviewDialog(ev) {
     (k) => state.rules?.[k] === true,
   );
   let rulesChangeLine =
-    "Semua aturan Auto Approve akan direset ke nonaktif (aman).";
+    "All Auto Approve rules will be reset to inactive (safe).";
   if (fileRules.length || localActiveRules.length) {
     const parts = [];
     if (fileRules.length) {
       parts.push(
-        "aktif di berkas: " + fileRules.map((k) => escapeText(ruleLabel(k))).join(", "),
+        "active in file: " + fileRules.map((k) => escapeText(ruleLabel(k))).join(", "),
       );
     }
     if (localActiveRules.length) {
       parts.push(
-        "aktif di perangkat: " +
+        "active on device: " +
           localActiveRules.map((k) => escapeText(ruleLabel(k))).join(", "),
       );
     }
     rulesChangeLine =
-      "Aturan berubah → semua direset nonaktif (" + parts.join("; ") + ").";
+      "Rules changed → all reset to inactive (" + parts.join("; ") + ").";
   }
 
   showDialog(
-    "Pulihkan Backup",
+    "Restore Backup",
     `<form id="backupPreviewForm" data-import-id="${escapeText(ev.importId)}">
       <div class="backup-summary">
-        <div><b>${Number(ev.accountsCount) || 0}</b> akun · <b>${Number(ev.skillsCount) || 0}</b> Skill${ev.avatarsCount ? " · <b>" + Number(ev.avatarsCount) + "</b> avatar" : ""}</div>
-        <small><b>Akun:</b> ${accountLine}</small>
-        <small><b>Skill:</b> ${skillLine}</small>
-        <small><b>Pengaturan berkas:</b> ${settingsLine}</small>
-        <small><b>Aturan Auto Approve:</b> ${rulesChangeLine}</small>
-        <small><b>Status berkas:</b> ${ev.encrypted ? "Terenkripsi (AES-GCM)" : "Tanpa enkripsi"}${ev.exportedAt ? " · " + escapeText(ev.exportedAt) : ""}</small>
+        <div><b>${Number(ev.accountsCount) || 0}</b> accounts · <b>${Number(ev.skillsCount) || 0}</b> Skills${ev.avatarsCount ? " · <b>" + Number(ev.avatarsCount) + "</b> avatar" : ""}</div>
+        <small><b>Accounts:</b> ${accountLine}</small>
+        <small><b>Skills:</b> ${skillLine}</small>
+        <small><b>File settings:</b> ${settingsLine}</small>
+        <small><b>Auto Approve rules:</b> ${rulesChangeLine}</small>
+        <small><b>File status:</b> ${ev.encrypted ? "Encrypted (AES-GCM)" : "Unencrypted"}${ev.exportedAt ? " · " + escapeText(ev.exportedAt) : ""}</small>
       </div>
-      <small class="backup-warn"><b>Sesi login dan cookie tidak ikut ter-backup.</b> Setelah dipulihkan, login ulang di tiap akun Muse. <b>Auto Approve dan semua aturannya hasil impor selalu mati.</b></small>
+      <small class="backup-warn"><b>Login sessions and cookies are not backed up.</b> After restoring, log in again to each Muse account. <b>Imported Auto Approve and all its rules are always off.</b></small>
       <fieldset class="backup-modes">
-        <legend>Cara memulihkan</legend>
-        <label class="backup-mode"><input type="radio" name="strategy" value="merge" checked><span><b>Gabung dengan data saat ini</b><small>Akun dan sesi login yang sudah ada di perangkat tetap utuh. Profil dicocokkan berdasarkan ID backup atau email. Profil tanpa email dari berkas lama yang berbeda dapat ditambahkan sebagai profil baru.</small></span></label>
-        <label class="backup-mode"><input type="radio" name="strategy" value="replace"><span><b>Ganti profil dan pengaturan</b><small>Menghapus daftar akun, pengaturan, dan Skill saat ini di perangkat, lalu menggantinya dengan isi backup. Stok Konten tetap tersimpan. Android akan meminta konfirmasi.</small></span></label>
+        <legend>Restore method</legend>
+        <label class="backup-mode"><input type="radio" name="strategy" value="merge" checked><span><b>Merge with current data</b><small>Accounts and login sessions already on this device remain intact. Profiles are matched by backup ID or email. Profiles without an email from a different old file may be added as new profiles.</small></span></label>
+        <label class="backup-mode"><input type="radio" name="strategy" value="replace"><span><b>Replace profiles and settings</b><small>Deletes the current account list, settings, and Skills on this device, then replaces them with the backup contents. Content Stock is kept. Android will ask for confirmation.</small></span></label>
       </fieldset>
       <small class="error" role="alert"></small>
-      <div class="row confirm">${btn("backupCancel", "", "Batal", "border")}<button class="primary">Lanjutkan</button></div>
+      <div class="row confirm">${btn("backupCancel", "", "Cancel", "border")}<button class="primary">Continue</button></div>
     </form>`,
   );
 }
@@ -873,11 +873,11 @@ function showPreviewDialog(ev) {
 function showReplaceConfirmDialog(importId) {
   backupSession = { kind: "confirmReplace", importId };
   showDialog(
-    "Ganti profil dan pengaturan?",
+    "Replace profiles and settings?",
     `<form id="backupReplaceConfirmForm" data-import-id="${escapeText(importId)}">
-      <p>Semua akun, pengaturan, dan Skill yang saat ini ada di perangkat akan diganti dengan isi berkas backup. Riwayat lokal akan dihapus dan semua ruang lama ditutup. Penghapusan data login lama memerlukan konfirmasi terpisah.</p>
-      <p>Setelah pemulihan, login ulang ke tiap akun Muse. Semua permintaan izin perlu ditinjau sendiri.</p>
-      <div class="row confirm">${btn("backupCancel", "", "Batal", "border")}<button class="red">Ya, Ganti Semua</button></div>
+      <p>All accounts, settings, and Skills currently on this device will be replaced with the backup file contents. Local history will be deleted and all old rooms closed. Deleting old login data requires separate confirmation.</p>
+      <p>After restoring, log in again to each Muse account. All permission requests must be reviewed individually.</p>
+      <div class="row confirm">${btn("backupCancel", "", "Cancel", "border")}<button class="red">Yes, Replace Everything</button></div>
     </form>`,
   );
 }
@@ -904,7 +904,7 @@ function applyCommittedBackup(ev) {
     for (const f of Object.values(ev.avatarMap || {})) {
       if (isSafeAvatarName(f)) native({ mode: "dropAvatar", name: f });
     }
-    notice("Gagal menyimpan hasil pemulihan backup.");
+    notice("Failed to save the restored backup.");
     return;
   }
 
@@ -950,16 +950,16 @@ function applyCommittedBackup(ev) {
   render();
   const skipped =
     plan.skippedAccounts > 0
-      ? " (" + plan.skippedAccounts + " dilewati karena sudah ada)"
+      ? " (" + plan.skippedAccounts + " skipped because they already exist)"
       : "";
   notice(
-    "Backup dipulihkan: " +
+    "Backup restored: " +
       plan.addedAccounts +
-      " akun" +
+      " accounts" +
       skipped +
       ", " +
       plan.addedSkills +
-      " Skill. Login ulang untuk profil baru. Semua persetujuan dilakukan manual.",
+      " Skills. Log in again for new profiles. All approvals are manual.",
   );
 }
 
@@ -978,7 +978,7 @@ function backupAndUpdateAction(act, id) {
         ...updateInfo,
         checking: true,
         status: "checking",
-        message: "Memeriksa versi terbaru di GitHub…",
+        message: "Checking for the latest version on GitHub…",
       };
       clearUpdateTimeout();
       updateTimeoutId = setTimeout(() => {
@@ -989,7 +989,7 @@ function backupAndUpdateAction(act, id) {
           checking: false,
           status: "error",
           message:
-            "Pemeriksaan update melebihi batas waktu (30 detik). Periksa koneksi lalu coba lagi.",
+            "Update check timed out (30 seconds). Check your connection and try again.",
         };
         if (page === "settings" && !dialog.open) render();
         notice(updateInfo.message);
@@ -1025,25 +1025,25 @@ function backupAndUpdateSubmit(form, data) {
     if (password || confirm) {
       if (password.length < BACKUP_LIMITS.minPassword) {
         err.textContent =
-          "Kata sandi minimal " + BACKUP_LIMITS.minPassword + " karakter.";
+          "Password must be at least " + BACKUP_LIMITS.minPassword + " characters.";
         return true;
       }
       if (password.length > BACKUP_LIMITS.maxPassword) {
         err.textContent =
-          "Kata sandi maksimal " + BACKUP_LIMITS.maxPassword + " karakter.";
+          "Password must be at most " + BACKUP_LIMITS.maxPassword + " characters.";
         return true;
       }
       if (/^\s+$/.test(password)) {
-        err.textContent = "Kata sandi tidak boleh hanya berisi spasi.";
+        err.textContent = "Password cannot consist only of spaces.";
         return true;
       }
       if (password !== confirm) {
-        err.textContent = "Konfirmasi kata sandi tidak cocok.";
+        err.textContent = "Password confirmation does not match.";
         return true;
       }
     } else if (!allowPlain) {
       err.textContent =
-        "Masukkan kata sandi enkripsi atau centang konfirmasi penyimpanan tanpa kata sandi.";
+        "Enter an encryption password or check the confirmation to save without a password.";
       return true;
     }
     // Migrate old profiles once. Session keys are never used as backup IDs.
@@ -1056,21 +1056,21 @@ function backupAndUpdateSubmit(form, data) {
     }
     if (migrated.size && !save()) {
       for (const [a, prior] of migrated) a.backupId = prior;
-      err.textContent = "Gagal menyimpan ID backup. Coba lagi setelah penyimpanan tersedia.";
+      err.textContent = "Failed to save backup IDs. Try again once storage is available.";
       return true;
     }
     const { payload, stats } = buildExportPayloadWithStats(state);
     const check = validateBackupPayloadJS(payload);
     if (!check.ok) {
-      err.textContent = check.error + " Perbaiki data lokal sebelum mengekspor.";
+      err.textContent = check.error + " Fix the local data before exporting.";
       return true;
     }
     form.reset();
     dialog.close();
     notice(
       password
-        ? "Mengenkripsi dan menyiapkan berkas backup…"
-        : "Menyiapkan berkas backup tanpa enkripsi…",
+        ? "Encrypting and preparing the backup file…"
+        : "Preparing the unencrypted backup file…",
     );
     native({ mode: "exportBackup", payload, password, meta: stats });
     return true;
@@ -1080,15 +1080,15 @@ function backupAndUpdateSubmit(form, data) {
     const password = String(data.get("password") || "");
     const err = form.querySelector(".error");
     if (!password) {
-      err.textContent = "Masukkan kata sandi backup.";
+      err.textContent = "Enter the backup password.";
       return true;
     }
     if (password.length > BACKUP_LIMITS.maxPassword) {
       err.textContent =
-        "Kata sandi maksimal " + BACKUP_LIMITS.maxPassword + " karakter.";
+        "Password must be at most " + BACKUP_LIMITS.maxPassword + " characters.";
       return true;
     }
-    err.textContent = "Membuka enkripsi…";
+    err.textContent = "Decrypting…";
     form.querySelector("button.primary").disabled = true;
     form.reset();
     native({ mode: "decryptBackup", importId, password });
@@ -1104,7 +1104,7 @@ function backupAndUpdateSubmit(form, data) {
     backupSession = null;
     dialog.close();
     native({ mode: "commitBackup", importId, strategy: "merge" });
-    notice("Memulihkan backup…");
+    notice("Restoring backup…");
     return true;
   }
   if (form.id === "backupReplaceConfirmForm") {
@@ -1112,7 +1112,7 @@ function backupAndUpdateSubmit(form, data) {
     backupSession = null;
     dialog.close();
     native({ mode: "commitBackup", importId, strategy: "replace" });
-    notice("Memulihkan backup…");
+    notice("Restoring backup…");
     return true;
   }
   return false;
@@ -1136,24 +1136,24 @@ function handleFeature13Event(event) {
       if (event.status === "available") {
         if (!dialog.open) {
           showDialog(
-            "Pembaruan tersedia",
-            `<p>Ruang Muse <b>v${escapeText(updateInfo.latest)}</b> tersedia di GitHub Releases (versi terpasang: v${escapeText(updateInfo.current)}).</p>
-            <p>Unduh dan pasang pembaruan secara manual dari halaman rilis resmi.</p>
-            <div class="row confirm">${btn("close", "", "Tutup", "border")}${btn("openRelease", "SquareArrowOutUpRight", "Buka halaman rilis", "primary")}</div>`,
+            "Update available",
+            `<p>Ruang Muse <b>v${escapeText(updateInfo.latest)}</b> is available on GitHub Releases (installed version: v${escapeText(updateInfo.current)}).</p>
+            <p>Download and install the update manually from the official release page.</p>
+            <div class="row confirm">${btn("close", "", "Close", "border")}${btn("openRelease", "SquareArrowOutUpRight", "Open release page", "primary")}</div>`,
           );
         } else {
-          notice("Ada versi baru: v" + updateInfo.latest);
+          notice("New version available: v" + updateInfo.latest);
         }
       } else if (event.status === "upToDate") {
-        notice("Aplikasi sudah versi terbaru (v" + updateInfo.current + ").");
+        notice("The app is already up to date (v" + updateInfo.current + ").");
       } else {
-        notice(updateInfo.message || "Gagal memeriksa update.");
+        notice(updateInfo.message || "Failed to check for updates.");
       }
       return true;
     case "backupExported":
       notice(
         event.message ||
-          (event.ok ? "Backup berhasil disimpan." : "Ekspor backup gagal."),
+          (event.ok ? "Backup saved successfully." : "Backup export failed."),
       );
       return true;
     case "backupNeedPassword":
@@ -1162,7 +1162,7 @@ function handleFeature13Event(event) {
     case "backupPasswordError":
       showDecryptDialog(
         event.importId,
-        event.message || "Kata sandi salah atau berkas backup rusak.",
+        event.message || "Incorrect password or damaged backup file.",
       );
       return true;
     case "backupPreview":
@@ -1176,7 +1176,7 @@ function handleFeature13Event(event) {
       backupSession = null;
       if (dialog.open && $("#backupDecryptForm, #backupPreviewForm"))
         dialog.close();
-      notice(event.message || "Gagal memproses berkas backup.");
+      notice(event.message || "Failed to process the backup file.");
       return true;
     default:
       return false;

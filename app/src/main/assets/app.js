@@ -14,18 +14,18 @@ const btn = (act, ico, label, cls = "", id = "", size = 18) =>
 const tool = (act, ico, title, id = "", cls = "", size = 18) =>
   `<button class="tool ${cls}" title="${title}" aria-label="${title}" data-act="${act}" data-id="${id}">${icon(ico, size)}</button>`;
 const navItems = {
-  home: ["LayoutDashboard", "Ringkasan"],
-  monitor: ["Monitor", "Mode Pantau"],
-  chat: ["MessagesSquare", "Ruang Obrolan"],
+  home: ["LayoutDashboard", "Overview"],
+  monitor: ["Monitor", "Monitor Mode"],
+  chat: ["MessagesSquare", "Chat Room"],
   broadcast: ["Send", "Broadcast"],
-  stock: ["FolderOpen", "Stok Konten"],
-  approval: ["ShieldCheck", "Persetujuan"],
-  log: ["History", "Log Harian"],
-  stats: ["Activity", "Statistik"],
-  diagnostics: ["MonitorCheck", "Diagnostik"],
-  skills: ["Blocks", "Skill Tim"],
-  appearance: ["Settings", "Personalisasi"],
-  settings: ["Settings", "Pengaturan"],
+  stock: ["FolderOpen", "Content Stock"],
+  approval: ["ShieldCheck", "Approvals"],
+  log: ["History", "Daily Log"],
+  stats: ["Activity", "Statistics"],
+  diagnostics: ["MonitorCheck", "Diagnostics"],
+  skills: ["Blocks", "Team Skills"],
+  appearance: ["Settings", "Personalization"],
+  settings: ["Settings", "Settings"],
 };
 const state = readConfig({
   name: "",
@@ -42,12 +42,12 @@ const state = readConfig({
   watched: [],
   skills: [
     {
-      name: "Penulis Konten",
-      text: "Bantu saya menulis konten. Tanyakan audiens, tujuan, dan kanal publikasi terlebih dahulu. Kemudian siapkan tiga judul dan satu draf dengan ajakan bertindak.",
+      name: "Content Writer",
+      text: "Help me write content. First ask about the audience, goal, and publishing channel. Then prepare three headlines and one draft with a call to action.",
     },
     {
-      name: "Asisten Riset",
-      text: "Bantu saya meneliti topik yang saya berikan. Rangkum temuan utama dengan sumber dan tanggal publikasi. Pisahkan fakta dari asumsi dan tandai informasi yang belum terverifikasi.",
+      name: "Research Assistant",
+      text: "Help me research the topic I give you. Summarize the key findings with sources and publication dates. Separate facts from assumptions and flag any unverified information.",
     },
   ],
 });
@@ -111,22 +111,22 @@ function identity(a, size = 46, withStatus = false) {
   return `<div class="identity">${withStatus ? `<span class="face">${portrait(a, size)}${status(a)}</span>` : portrait(a, size)}<div class="truncate"><b>${escapeText(a.name)}</b><small>${escapeText(a.email || "muse.ai")}</small></div></div>`;
 }
 function status(a) {
-  const label = a.active ? "Aktif" : "Tidur";
+  const label = a.active ? "Active" : "Asleep";
   return `<span class="presence ${a.active ? "active" : "asleep"}" role="img" aria-label="${label}" title="${label}">${a.active ? "" : icon("Moon", 13)}</span>`;
 }
 function relative(time) {
   const n = Math.max(0, Math.floor((Date.now() - time) / 60000));
   return n < 1
-    ? "Baru saja"
+    ? "Just now"
     : n < 60
-      ? n + " menit lalu"
+      ? n + " min ago"
       : n < 1440
-        ? Math.floor(n / 60) + " jam lalu"
-        : Math.floor(n / 1440) + " hari lalu";
+        ? Math.floor(n / 60) + " hr ago"
+        : Math.floor(n / 1440) + " days ago";
 }
 function save(removing = "", replace = false) {
   if (recovery) {
-    notice("Pulihkan dulu daftar profil lewat Pengaturan.");
+    notice("Restore the profile list in Settings first.");
     return false;
   }
   const config = JSON.stringify({ ...state, autoApprove: false, rules: {} });
@@ -139,8 +139,8 @@ function save(removing = "", replace = false) {
   if (!success) {
     const msg =
       config.length > 2000000
-        ? "Batas penyimpanan konfigurasi terlampaui. Ringkas Skill atau Stok Konten."
-        : "Data belum tersimpan. Periksa ruang penyimpanan.";
+        ? "Configuration storage limit exceeded. Trim your Skills or Content Stock."
+        : "Your data hasn't been saved yet. Check your storage space.";
     problem("config", msg);
     const err = dialog.open && dialog.querySelector("form");
     if (err) {
@@ -166,8 +166,8 @@ function notice(text) {
 }
 function sidebar() {
   $("aside").innerHTML =
-    `<div class="brand"><img alt="" src="assets/mark.svg">Ruang Muse${tool("nav", "X", "Tutup menu", "", "mobile")}</div>
- <div class="side-scroll"><h4>Menu utama</h4>
+    `<div class="brand"><img alt="" src="assets/mark.svg">Ruang Muse${tool("nav", "X", "Close menu", "", "mobile")}</div>
+ <div class="side-scroll"><h4>Main menu</h4>
  <nav>${Object.entries(navItems)
    .filter(([k]) => k !== "settings" && k !== "appearance")
    .map(([k, [ico, label]]) =>
@@ -182,21 +182,21 @@ function sidebar() {
    )
    .join("")}</nav>
  <div class="side-rule"></div>
- <h4>Akun saya ${tool("add", "Plus", "Tambah akun", "", "", 17)}</h4>
+ <h4>My accounts ${tool("add", "Plus", "Add account", "", "", 17)}</h4>
  <div class="shortcuts">${state.accounts.map((a) => btn("room", "", portrait(a, 26) + `<span>${escapeText(a.name)}</span><i class="dot ${a.active ? "on" : ""}"></i>`, "", a.id)).join("")}</div></div>
- <div class="bottom">${btn("go", "Settings", "Pengaturan", page === "settings" ? "selected" : "", "settings", 20)}
- <button class="profile" data-act="go" data-id="settings"><span class="avatar profile-icon">${icon("UserRound", 20)}</span><div class="truncate"><b>${escapeText(state.name || "Profil Saya")}</b><small>Versi ${escapeText(appVersion)}</small></div>${icon("ChevronsUpDown", 16)}</button></div>`;
+ <div class="bottom">${btn("go", "Settings", "Settings", page === "settings" ? "selected" : "", "settings", 20)}
+ <button class="profile" data-act="go" data-id="settings"><span class="avatar profile-icon">${icon("UserRound", 20)}</span><div class="truncate"><b>${escapeText(state.name || "My Profile")}</b><small>Version ${escapeText(appVersion)}</small></div>${icon("ChevronsUpDown", 16)}</button></div>`;
   $("header").innerHTML =
-    `${tool("nav", "PanelLeft", "Buka atau tutup menu", "", "desktop", 20)}${tool("nav", "Menu", "Buka menu", "", "mobile", 21)}<span class="bar"></span><span class="crumb">Ruang Kerja ${icon("ChevronRight", 15)}</span><strong>${navItems[page][1]}</strong>
- <button class="search" aria-label="Cari akun" data-act="search">${icon("Search", 17)}<span>Cari akun...</span><kbd>Ctrl K</kbd></button>
- ${tool("theme", state.dark ? "Sun" : "Moon", "Ganti tema", "", "", 20)}
- <button class="tool shield" aria-label="Persetujuan" data-act="go" data-id="approval">${icon("ShieldCheck", 20)}${badge()}</button>`;
+    `${tool("nav", "PanelLeft", "Open or close menu", "", "desktop", 20)}${tool("nav", "Menu", "Open menu", "", "mobile", 21)}<span class="bar"></span><span class="crumb">Workspace ${icon("ChevronRight", 15)}</span><strong>${navItems[page][1]}</strong>
+ <button class="search" aria-label="Search accounts" data-act="search">${icon("Search", 17)}<span>Search accounts...</span><kbd>Ctrl K</kbd></button>
+ ${tool("theme", state.dark ? "Sun" : "Moon", "Toggle theme", "", "", 20)}
+ <button class="tool shield" aria-label="Approvals" data-act="go" data-id="approval">${icon("ShieldCheck", 20)}${badge()}</button>`;
 }
 function card(a) {
   return `<article class="card">
- <div class="card-head">${identity(a, 46, true)}${tool("more", "Ellipsis", "Opsi " + escapeText(a.name), a.id, "more", 21)}</div>
- <div class="summary">${a.keep ? '<small class="keep-badge">☀ Dijaga</small>' : ""}${taskLine(a)}${quotaBlock(a)}</div>
- <div class="actions">${a.active ? btn("room", "", "Buka Ruang " + icon("ArrowUpRight", 16), "soft", a.id) + tool("toggle", "Moon", "Tidurkan " + escapeText(a.name), a.id, "border") : btn("toggle", "Sun", "Bangunkan", "border", a.id, 17) + tool("room", "MessageSquare", "Buka ruang", a.id, "border")}</div>
+ <div class="card-head">${identity(a, 46, true)}${tool("more", "Ellipsis", "Options for " + escapeText(a.name), a.id, "more", 21)}</div>
+ <div class="summary">${a.keep ? '<small class="keep-badge">☀ Kept awake</small>' : ""}${taskLine(a)}${quotaBlock(a)}</div>
+ <div class="actions">${a.active ? btn("room", "", "Open Room " + icon("ArrowUpRight", 16), "soft", a.id) + tool("toggle", "Moon", "Put " + escapeText(a.name) + " to sleep", a.id, "border") : btn("toggle", "Sun", "Wake up", "border", a.id, 17) + tool("room", "MessageSquare", "Open room", a.id, "border")}</div>
  </article>`;
 }
 function home() {
@@ -207,18 +207,18 @@ function home() {
     (a) => filter === "all" || a.active === (filter === "on"),
   );
   const list = sortAccounts(filtered, sortMode, work?.quotas);
-  const filters = { all: "Semua status", on: "Aktif", off: "Tidur" };
+  const filters = { all: "All statuses", on: "Active", off: "Asleep" };
   return `<div class="hero">
  <canvas id="sky" aria-hidden="true"></canvas>
  <div class="date">${icon("CalendarDays", 16)}<time></time></div>
  <h1></h1>
- <p>${all.length ? on + " dari " + all.length + " ruang aktif · " + (all.length - on) + " tidur" : "Kelola akun Muse dalam sesi yang terpisah."}</p>
- <div class="row">${btn("add", "Plus", "Tambah Akun", "primary")}${btn("go", "Monitor", "Mode Pantau", "white", "monitor")}</div>
+ <p>${all.length ? on + " of " + all.length + " rooms active · " + (all.length - on) + " asleep" : "Manage your Muse accounts in separate sessions."}</p>
+ <div class="row">${btn("add", "Plus", "Add Account", "primary")}${btn("go", "Monitor", "Monitor Mode", "white", "monitor")}</div>
  </div>
- ${!supported ? '<article class="guide"><h3>Profil terpisah belum tersedia</h3><p>Perbarui Android System WebView dan Chrome di Play Store, lalu buka kembali aplikasi. Ruang tetap terkunci hingga perangkat mendukung pemisahan profil.</p></article>' : ""}
- <div class="section-head"><h2>Akun Saya <span class="count">${list.length}</span></h2>
+ ${!supported ? '<article class="guide"><h3>Separate profiles are not available yet</h3><p>Update Android System WebView and Chrome in the Play Store, then reopen the app. Rooms stay locked until your device supports profile separation.</p></article>' : ""}
+ <div class="section-head"><h2>My Accounts <span class="count">${list.length}</span></h2>
  <div class="section-controls">
- <div class="filter">${icon("SlidersHorizontal", 16)}<span>${filters[filter]}</span>${icon("ChevronDown", 15)}<select aria-label="Filter status" id="filter">${Object.entries(
+ <div class="filter">${icon("SlidersHorizontal", 16)}<span>${filters[filter]}</span>${icon("ChevronDown", 15)}<select aria-label="Filter by status" id="filter">${Object.entries(
    filters,
  )
    .map(
@@ -226,7 +226,7 @@ function home() {
        `<option value="${k}" ${filter === k ? "selected" : ""}>${l}</option>`,
    )
    .join("")}</select></div>
- <div class="filter sort-control">${icon("ChevronsUpDown", 16)}<span>${SORT_MODES[sortMode]}</span>${icon("ChevronDown", 15)}<select aria-label="Urutkan akun" id="sort">${Object.entries(
+ <div class="filter sort-control">${icon("ChevronsUpDown", 16)}<span>${SORT_MODES[sortMode]}</span>${icon("ChevronDown", 15)}<select aria-label="Sort accounts" id="sort">${Object.entries(
    SORT_MODES,
  )
    .map(
@@ -234,10 +234,10 @@ function home() {
        `<option value="${k}" ${sortMode === k ? "selected" : ""}>${l}</option>`,
    )
    .join("")}</select></div>
- <div class="switch">${tool("view", "LayoutGrid", "Tampilan kartu", "grid", state.view === "grid" ? "chosen" : "", 17)}${tool("view", "List", "Tampilan daftar", "list", state.view === "list" ? "chosen" : "", 18)}</div></div></div>
- ${all.length > 1 ? `<div class="bulk">${on < all.length ? btn("wakeAll", "Sun", "Bangunkan semua", "soft", "", 15) : ""}${on ? btn("sleepAll", "Moon", "Tidurkan semua", "border", "", 15) : ""}</div>` : ""}
+ <div class="switch">${tool("view", "LayoutGrid", "Card view", "grid", state.view === "grid" ? "chosen" : "", 17)}${tool("view", "List", "List view", "list", state.view === "list" ? "chosen" : "", 18)}</div></div></div>
+ ${all.length > 1 ? `<div class="bulk">${on < all.length ? btn("wakeAll", "Sun", "Wake up all", "soft", "", 15) : ""}${on ? btn("sleepAll", "Moon", "Put all to sleep", "border", "", 15) : ""}</div>` : ""}
  <div class="accounts ${state.view}">${list.map(card).join("")}
- ${!all.length ? `<article class="guide"><span class="profile-icon">${icon("Users", 23)}</span><h3>Mulai dengan akun pertama</h3><p>Beri nama ruang, lalu masuk langsung di muse.ai. Setiap akun memakai profil browser sendiri.</p>${btn("add", "Plus", "Tambah Akun", "soft")}</article>` : filter === "all" ? btn("add", "", `<span class="add-circle">${icon("Plus", 23)}</span>Tambah Akun`, "add-card") : list.length ? "" : empty("Tidak ada akun dengan status ini.", btn("clear", "", "Tampilkan semua", "soft"))}</div>`;
+ ${!all.length ? `<article class="guide"><span class="profile-icon">${icon("Users", 23)}</span><h3>Start with your first account</h3><p>Name the room, then sign in directly on muse.ai. Each account uses its own browser profile.</p>${btn("add", "Plus", "Add Account", "soft")}</article>` : filter === "all" ? btn("add", "", `<span class="add-circle">${icon("Plus", 23)}</span>Add Account`, "add-card") : list.length ? "" : empty("No accounts with this status.", btn("clear", "", "Show all", "soft"))}</div>`;
 }
 function empty(msg, action = "") {
   return `<div class="empty">${icon("CircleCheck", 28)}${msg}${action}</div>`;
@@ -246,16 +246,16 @@ function title(text, sub, action = "") {
   return `<div class="title"><div><h2>${text}</h2><p>${sub}</p></div>${action}</div>`;
 }
 function showDialog(title, html) {
-  dialog.innerHTML = `<div class="dialog-head"><h2>${title}</h2>${tool("close", "X", "Tutup")}</div>${html}`;
+  dialog.innerHTML = `<div class="dialog-head"><h2>${title}</h2>${tool("close", "X", "Close")}</div>${html}`;
   if (!dialog.open) dialog.showModal();
   dialog.querySelector("input:not([type=radio]):not([type=checkbox])")?.focus();
 }
 function edit(a) {
   if (!a && state.accounts.length >= MAX_ACCOUNTS) {
     notice(
-      "Batas maksimal " +
+      "You've reached the maximum of " +
         MAX_ACCOUNTS +
-        " akun telah tercapai. Hapus akun yang tidak digunakan dulu.",
+        " accounts. Delete an unused account first.",
     );
     return;
   }
@@ -263,33 +263,33 @@ function edit(a) {
   const custom = photoValid(a?.photo);
   const selectedColor = validAvatarColor(a?.avatarColor);
   showDialog(
-    a ? "Edit Akun" : "Tambah Akun",
+    a ? "Edit Account" : "Add Account",
     `<form id="edit" data-id="${a?.id || ""}">
- <p>Nama dan email hanya untuk menandai ruang di perangkat ini. Login dilakukan langsung di muse.ai.</p>
- <label>Nama akun<input required name="name" maxlength="32" placeholder="Contoh: Tim Desain" value="${escapeText(a?.name || "")}"></label>
- <label>Email (opsional)<input type="email" name="email" maxlength="90" placeholder="nama@contoh.com" value="${escapeText(a?.email || "")}"></label>
- <strong>Warna avatar</strong>
- <div class="color-palette" role="radiogroup" aria-label="Warna avatar">
-   <label class="color-choice" title="Bawaan"><input type="radio" name="avatarColor" value="" aria-label="Warna bawaan" ${!selectedColor ? "checked" : ""}><span class="swatch-dot swatch-none" aria-hidden="true">${icon("X", 14)}</span></label>
-   ${AVATAR_COLORS.map((c) => `<label class="color-choice" title="${c.label}"><input type="radio" name="avatarColor" value="${c.id}" aria-label="Warna ${c.label}" ${selectedColor === c.id ? "checked" : ""}><span class="swatch-dot swatch-${c.id}" aria-hidden="true"></span></label>`).join("")}
+ <p>Name and email only label the room on this device. You sign in directly on muse.ai.</p>
+ <label>Account name<input required name="name" maxlength="32" placeholder="e.g. Design Team" value="${escapeText(a?.name || "")}"></label>
+ <label>Email (optional)<input type="email" name="email" maxlength="90" placeholder="name@example.com" value="${escapeText(a?.email || "")}"></label>
+ <strong>Avatar color</strong>
+ <div class="color-palette" role="radiogroup" aria-label="Avatar color">
+   <label class="color-choice" title="Default"><input type="radio" name="avatarColor" value="" aria-label="Default color" ${!selectedColor ? "checked" : ""}><span class="swatch-dot swatch-none" aria-hidden="true">${icon("X", 14)}</span></label>
+   ${AVATAR_COLORS.map((c) => `<label class="color-choice" title="${c.label}"><input type="radio" name="avatarColor" value="${c.id}" aria-label="Color ${c.label}" ${selectedColor === c.id ? "checked" : ""}><span class="swatch-dot swatch-${c.id}" aria-hidden="true"></span></label>`).join("")}
  </div>
  <strong>Avatar</strong><div class="avatars">${Array.from({ length: 6 }, (_, j) => `<label><input type="radio" name="pic" value="${j + 1}" aria-label="Avatar ${j + 1}" ${!custom && (a?.pic || (state.accounts.length % 6) + 1) === j + 1 ? "checked" : ""}>${portrait({ pic: j + 1 }, 40)}</label>`).join("")}</div>
- <div class="photoPick"><label class="photoOption" ${custom ? "" : "hidden"}><input type="radio" name="pic" aria-label="Foto pilihan" value="photo" ${custom ? "checked" : ""}><img class="avatar" alt="" width="40" height="40" ${custom ? 'src="' + a.photo + '"' : ""}></label>
- <button type="button" data-photo class="border">${icon("Image", 16)}Pilih dari galeri</button></div>
- <small class="error" role="alert"></small><button class="primary">${a ? "Simpan Perubahan" : "Simpan dan Buka Muse"}</button></form>`,
+ <div class="photoPick"><label class="photoOption" ${custom ? "" : "hidden"}><input type="radio" name="pic" aria-label="Chosen photo" value="photo" ${custom ? "checked" : ""}><img class="avatar" alt="" width="40" height="40" ${custom ? 'src="' + a.photo + '"' : ""}></label>
+ <button type="button" data-photo class="border">${icon("Image", 16)}Choose from gallery</button></div>
+ <small class="error" role="alert"></small><button class="primary">${a ? "Save Changes" : "Save and Open Muse"}</button></form>`,
   );
 }
 function options(a) {
   showDialog(
-    "Opsi Akun",
+    "Account Options",
     `<div class="option-head">${identity(a, 46, true)}</div><div class="options">
- ${btn("room", "MessageSquare", "Ruang Obrolan", "", a.id)}
- ${btn("keep","Sun",a.keep?"Berhenti menjaga akun":"Jaga tetap aktif · maks. 4","",a.id)}
- ${btn("accountSkills", "Blocks", "Skill akun", "", a.id)}
- ${btn("checkAccount", "MonitorCheck", "Diagnostik akun", "", a.id)}
- ${btn("edit", "Pencil", "Edit akun", "", a.id)}
- ${btn("toggle", a.active ? "Moon" : "Sun", a.active ? "Tidurkan akun" : "Bangunkan akun", "", a.id)}
- ${btn("remove", "Trash2", "Hapus akun", "danger", a.id)}</div>`,
+ ${btn("room", "MessageSquare", "Chat Room", "", a.id)}
+ ${btn("keep","Sun",a.keep?"Stop keeping account awake":"Keep awake · max. 4","",a.id)}
+ ${btn("accountSkills", "Blocks", "Account skills", "", a.id)}
+ ${btn("checkAccount", "MonitorCheck", "Account diagnostics", "", a.id)}
+ ${btn("edit", "Pencil", "Edit account", "", a.id)}
+ ${btn("toggle", a.active ? "Moon" : "Sun", a.active ? "Put account to sleep" : "Wake up account", "", a.id)}
+ ${btn("remove", "Trash2", "Delete account", "danger", a.id)}</div>`,
   );
 }
 function search(query = "") {
@@ -299,63 +299,63 @@ function search(query = "") {
   $("#results").innerHTML =
     list
       .map((a) => btn("room", "", identity(a, 36, true), "", a.id))
-      .join("") || "<p>Akun tidak ditemukan.</p>";
+      .join("") || "<p>No accounts found.</p>";
 }
 function monitor() {
   if (!state.accounts.length)
     return empty(
-      "Tambahkan akun untuk memulai.",
-      btn("add", "Plus", "Tambah Akun", "primary"),
+      "Add an account to get started.",
+      btn("add", "Plus", "Add Account", "primary"),
     );
   const ids = state.watched.slice(0, state.panels);
   return (
     title(
-      "Mode Pantau",
-      "Pilih hingga empat akun. Saat memantau, ketuk 1 Kolom atau Grid untuk mengubah tampilan. Ketuk nama akun untuk memperbesar.",
+      "Monitor Mode",
+      "Choose up to four accounts. While monitoring, tap 1 Column or Grid to change the layout. Tap an account name to enlarge it.",
     ) +
-    `<div class="row monitor-head"><div class="switch">${[2, 4].map((n) => btn("panels", n === 2 ? "Columns2" : "LayoutGrid", n + " akun", state.panels === n ? "chosen" : "", n, 16)).join("")}</div>${btn("watch", "SlidersHorizontal", "Pilih Akun", "border")}</div>
+    `<div class="row monitor-head"><div class="switch">${[2, 4].map((n) => btn("panels", n === 2 ? "Columns2" : "LayoutGrid", n + " accounts", state.panels === n ? "chosen" : "", n, 16)).join("")}</div>${btn("watch", "SlidersHorizontal", "Choose Accounts", "border")}</div>
  ${ids
    .map((id) => {
      const a = account(id);
      return `<article class="option-head">${identity(a, 38, true)}</article>`;
    })
    .join("")}
- ${ids.length ? btn("start", "Monitor", "Buka Mode Pantau", "primary full") : ""}`
+ ${ids.length ? btn("start", "Monitor", "Open Monitor Mode", "primary full") : ""}`
   );
 }
 function chat() {
   return (
     title(
-      "Ruang Obrolan",
-      "Pilih akun untuk membuka Muse. Login dan percakapan berlangsung di situs Muse.",
+      "Chat Room",
+      "Choose an account to open Muse. Sign-in and conversations happen on the Muse site.",
     ) +
     `<div class="accounts grid">${state.accounts.map((a) => btn("room", "", identity(a, 38) + icon("ChevronRight"), "room-link", a.id)).join("")}
- ${btn("add", "Plus", "Tambah Akun", "border")}</div>`
+ ${btn("add", "Plus", "Add Account", "border")}</div>`
   );
 }
 function linksHistory() {
   const events = records(getJSON(() => Ruang.history())).reverse();
   return (
     title(
-      "Tautan eksternal",
-      "Riwayat 50 keputusan terakhir untuk tautan yang mengarah ke luar muse.ai. Permintaan muncul saat membuka tautan.",
+      "External links",
+      "History of the last 50 decisions for links leading outside muse.ai. A prompt appears when you open a link.",
     ) +
     (events.length
       ? events
           .map((r) => {
             const a = state.accounts.find((t) => t.key === r.key);
-            return `<article class="request"><div><b>${escapeText(a?.name || "Akun dihapus")}</b><p>${escapeText(r.host)}</p><small>${new Date(r.time).toLocaleString("id-ID")}</small></div><strong>${r.allowed ? "Diizinkan" : "Ditolak"}</strong></article>`;
+            return `<article class="request"><div><b>${escapeText(a?.name || "Deleted account")}</b><p>${escapeText(r.host)}</p><small>${new Date(r.time).toLocaleString("en-US")}</small></div><strong>${r.allowed ? "Allowed" : "Denied"}</strong></article>`;
           })
           .join("")
-      : empty("Belum ada permintaan izin."))
+      : empty("No permission requests yet."))
   );
 }
 function pickAccounts() {
   showDialog(
-    "Pilih Akun",
-    `<form id="watch"><p>Pilih hingga ${state.panels} akun untuk dipantau.</p>
+    "Choose Accounts",
+    `<form id="watch"><p>Choose up to ${state.panels} accounts to monitor.</p>
  <div class="choices">${state.accounts.map((a) => `<label>${identity(a, 34)}<input type="checkbox" name="accounts" value="${a.id}" ${state.watched.slice(0, state.panels).includes(a.id) ? "checked" : ""}></label>`).join("")}</div>
- <small class="error" role="alert"></small><button class="primary">Simpan</button></form>`,
+ <small class="error" role="alert"></small><button class="primary">Save</button></form>`,
   );
 }
 function skillPage() {
@@ -369,17 +369,17 @@ function skillPage() {
     );
   return (
     title(
-      "Skill Tim",
-      "Satu versi instruksi untuk semua akun terhubung. Kirim revisi ke Muse saat kamu siap.",
-      btn("skill", "Plus", "Tambah Skill", "primary"),
+      "Team Skills",
+      "One version of the instructions for all linked accounts. Send revisions to Muse when you're ready.",
+      btn("skill", "Plus", "Add Skill", "primary"),
     ) +
     btn(
       "importSkill",
       "FolderOpen",
-      "Impor .md / .txt",
+      "Import .md / .txt",
       "border import-skill",
     ) +
-    `<label>Skill akun<select id="skillOwner">${accountOptions(skillOwner, "Semua skill")}</select></label>` +
+    `<label>Account skills<select id="skillOwner">${accountOptions(skillOwner, "All skills")}</select></label>` +
     collectionTools("skills") + '<small id="libraryCount"></small>' +
     (matches.length
       ? `<div class="panels">${matches
@@ -390,48 +390,48 @@ function skillPage() {
               i,
             }) => `<article class="skill" data-entry="${i}"><div class="row">${icon("FileText", 22)}<h3>${escapeText(name)}</h3></div><p>${escapeText(text)}</p>
  ${skillLinks(i)}
- <div class="row">${tool("editSkill", "Pencil", "Edit skill", i)}${tool("deleteSkill", "Trash2", "Hapus skill", i, "danger")}${btn("copySkill", "FileText", "Salin", "soft", i)}</div></article>`,
+ <div class="row">${tool("editSkill", "Pencil", "Edit skill", i)}${tool("deleteSkill", "Trash2", "Delete skill", i, "danger")}${btn("copySkill", "FileText", "Copy", "soft", i)}</div></article>`,
           )
           .join("")}</div>`
-      : empty("Belum ada skill tertaut. Tambahkan atau impor instruksi.")) +
+      : empty("No linked skills yet. Add or import instructions.")) +
     `<div id="resultsBatch">${deliveries()}</div>`
   );
 }
 function editSkill(i, imported) {
   const skill = state.skills[i] || imported;
   showDialog(
-    i >= 0 ? "Edit Skill" : "Tambah Skill",
-    `<form id="skill" data-index="${i}"><label>Nama<input name="name" maxlength="50" required value="${escapeText(skill?.name || "")}"></label><label>Instruksi<textarea name="text" maxlength="35000" required>${escapeText(skill?.text || "")}</textarea></label><label>Sumber<select name="owner">${accountOptions(i >= 0 ? skill?.from || 0 : skillOwner, "Skill Tim")}</select></label><small class="error" role="alert"></small><button class="primary">Simpan</button></form>`,
+    i >= 0 ? "Edit Skill" : "Add Skill",
+    `<form id="skill" data-index="${i}"><label>Name<input name="name" maxlength="50" required value="${escapeText(skill?.name || "")}"></label><label>Instructions<textarea name="text" maxlength="35000" required>${escapeText(skill?.text || "")}</textarea></label><label>Source<select name="owner">${accountOptions(i >= 0 ? skill?.from || 0 : skillOwner, "Team Skills")}</select></label><small class="error" role="alert"></small><button class="primary">Save</button></form>`,
   );
 }
 function settings() {
   return (
     title(
-      "Pengaturan",
+      "Settings",
       "Ruang Muse " +
         escapeText(appVersion) +
-        " · Aplikasi independen untuk Android.",
+        " · An independent app for Android.",
     ) +
-    `<article class="prefs"><form id="profile"><label>Nama tampilan<input name="name" maxlength="32" placeholder="Nama kamu" value="${escapeText(state.name)}" required></label><button class="primary">Simpan</button></form>
- <div class="row settings-link">${btn("go","Sun","Tampilan &amp; Personalisasi","soft full","appearance")}</div>
+    `<article class="prefs"><form id="profile"><label>Display name<input name="name" maxlength="32" placeholder="Your name" value="${escapeText(state.name)}" required></label><button class="primary">Save</button></form>
+ <div class="row settings-link">${btn("go","Sun","Appearance &amp; Personalization","soft full","appearance")}</div>
  <div class="row privacy">
    <button type="button" role="switch" data-act="screenshots" aria-checked="${Ruang.screenshotsAllowed()}" aria-describedby="capture-hint">
-     Izinkan Screenshot<span aria-hidden="true"></span>
+     Allow screenshots<span aria-hidden="true"></span>
    </button>
-   <small id="capture-hint">Berlaku untuk semua akun dan Mode Pantau. Saat aktif, isi layar juga bisa terlihat dalam rekaman layar dan pratinjau aplikasi.</small>
+   <small id="capture-hint">Applies to all accounts and Monitor Mode. When on, screen content can also appear in screen recordings and the app preview.</small>
  </div>
  ${completionSettings()}
- <div class="row privacy"><button type="button" role="switch" aria-checked="${!!state.snippets}" data-act="snippets">Simpan cuplikan tugas<span aria-hidden="true"></span></button>
- <small>Opsional, hingga 110 karakter per tugas di perangkat. Isi Broadcast dan draf tidak disimpan di riwayat baru. Hindari memasukkan rahasia.</small></div>
- <div class="row settings-link">${btn("wipe", "Trash2", "Hapus riwayat aktivitas", "border")}</div>
- ${recovery ? btn("restore", "RefreshCw", "Pulihkan profil lokal", "soft full") : ""}
+ <div class="row privacy"><button type="button" role="switch" aria-checked="${!!state.snippets}" data-act="snippets">Save task snippets<span aria-hidden="true"></span></button>
+ <small>Optional, up to 110 characters per task on this device. Broadcast content and drafts aren't saved in new history. Avoid entering secrets.</small></div>
+ <div class="row settings-link">${btn("wipe", "Trash2", "Delete activity history", "border")}</div>
+ ${recovery ? btn("restore", "RefreshCw", "Restore local profiles", "soft full") : ""}
  ${backupSettingsSection()}
  ${updateSettingsSection()}
- <div class="row settings-link">${btn("go", "ShieldCheck", "Notifikasi dan Persetujuan", "soft", "approval")}</div>
- <div class="row settings-link">${btn("go", "MonitorCheck", "Diagnostik akun & kuota", "border", "diagnostics")}</div>
+ <div class="row settings-link">${btn("go", "ShieldCheck", "Notifications and Approvals", "soft", "approval")}</div>
+ <div class="row settings-link">${btn("go", "MonitorCheck", "Account & quota diagnostics", "border", "diagnostics")}</div>
  ${quotaDiagnosticSummary()}
- <div class="row">Profil WebView terpisah <b>${supported ? "Didukung" : "Belum tersedia"}</b></div>
- <div class="row"><p>Status aktif berarti ruang browser terbuka. Tidur menutup ruang dan mempertahankan data sesi yang diizinkan situs. Untuk keluar dari akun, gunakan menu keluar di Muse.</p></div></article>`
+ <div class="row">Separate WebView profiles <b>${supported ? "Supported" : "Not available yet"}</b></div>
+ <div class="row"><p>Active status means the browser room is open. Sleeping closes the room and keeps the session data the site allows. To sign out of an account, use the sign-out menu in Muse.</p></div></article>`
   );
 }
 function render() {
@@ -482,7 +482,7 @@ function go(to) {
 function confirmAction(title, text, action, label, id = "") {
   showDialog(
     title,
-    `<p>${text}</p><div class="row confirm">${btn("close", "", "Batal", "border")}${btn(action, "", label, "red", id)}</div>`,
+    `<p>${text}</p><div class="row confirm">${btn("close", "", "Cancel", "border")}${btn(action, "", label, "red", id)}</div>`,
   );
 }
 document.addEventListener("click", (e) => {
@@ -533,7 +533,7 @@ document.addEventListener("click", (e) => {
       const allow = el.getAttribute("aria-checked") !== "true";
       const saved = Ruang.setScreenshotsAllowed(allow);
       el.setAttribute("aria-checked", String(Ruang.screenshotsAllowed()));
-      if (!saved) notice("Gagal menyimpan pilihan. Screenshot tetap diblokir.");
+      if (!saved) notice("Couldn't save your choice. Screenshots remain blocked.");
       return;
     }
     case "theme":
@@ -555,8 +555,8 @@ document.addEventListener("click", (e) => {
       return options(a);
     case "search":
       showDialog(
-        "Cari Akun",
-        '<input id="query" autocomplete="off" aria-label="Cari nama atau email" placeholder="Ketik nama atau email..."><div id="results" class="options"></div>',
+        "Search Accounts",
+        '<input id="query" autocomplete="off" aria-label="Search by name or email" placeholder="Type a name or email..."><div id="results" class="options"></div>',
       );
       return search();
     case "toggle":
@@ -568,10 +568,10 @@ document.addEventListener("click", (e) => {
       );
     case "remove":
       return confirmAction(
-        "Hapus akun?",
-        `Profil lokal ${escapeText(a.name)} akan dihapus. Pembersihan data sesi dapat selesai setelah aplikasi dimulai ulang. Akun di Muse tetap ada.`,
+        "Delete account?",
+        `The local profile for ${escapeText(a.name)} will be deleted. Session data cleanup may finish after the app restarts. The Muse account itself will remain.`,
         "delete",
-        "Hapus",
+        "Delete",
         id,
       );
     case "delete":
@@ -582,7 +582,7 @@ document.addEventListener("click", (e) => {
         if (a.photo) native({ mode: "dropAvatar", name: a.photo });
         forgetWork(a);
         command("remove", [a]);
-        notice("Profil lokal dihapus");
+        notice("Local profile deleted");
       } else Object.assign(state, before);
       return render();
     case "watch":
@@ -596,10 +596,10 @@ document.addEventListener("click", (e) => {
       return editSkill(Number(id));
     case "deleteSkill":
       return confirmAction(
-        "Hapus skill?",
-        "Instruksi ini akan dihapus dari perangkat.",
+        "Delete skill?",
+        "These instructions will be deleted from this device.",
         "dropSkill",
-        "Hapus",
+        "Delete",
         id,
       );
     case "dropSkill":
@@ -627,7 +627,7 @@ document.addEventListener("submit", (e) => {
       error.className = "error";
       form.append(error);
     }
-    error.textContent = "Nama mengandung karakter format yang tidak didukung backup.";
+    error.textContent = "The name contains formatting characters that backups don't support.";
     return;
   }
   if(form.id==="stockForm") return saveStock(form,data);
@@ -638,7 +638,7 @@ document.addEventListener("submit", (e) => {
       const email = data.get("email").trim();
       if (email && !isValidEmailJS(email)) {
         form.querySelector(".error").textContent =
-          "Masukkan email lengkap seperti nama@contoh.com atau kosongkan kolom ini.";
+          "Enter a full email address like name@example.com, or leave this field empty.";
         return;
       }
       if (
@@ -647,7 +647,7 @@ document.addEventListener("submit", (e) => {
           (a) => a.id !== id && a.email.toLowerCase() === email.toLowerCase(),
         )
       )
-        return ($(".error").textContent = "Email sudah digunakan.");
+        return ($(".error").textContent = "That email is already in use.");
       const custom = data.get("pic") === "photo";
       const photo = custom
         ? form.querySelector(".photoOption img").getAttribute("src")
@@ -673,14 +673,14 @@ document.addEventListener("submit", (e) => {
           native({ mode: "dropAvatar", name: before.photo });
         dialog.close();
         render();
-        notice("Akun diperbarui");
+        notice("Account updated");
         return;
       } else {
         if (state.accounts.length >= MAX_ACCOUNTS) {
           const msg =
-            "Batas maksimal " +
+            "You've reached the maximum of " +
             MAX_ACCOUNTS +
-            " akun telah tercapai. Hapus akun yang tidak digunakan dulu.";
+            " accounts. Delete an unused account first.";
           $(".error").textContent = msg;
           notice(msg);
           return;
@@ -717,7 +717,7 @@ document.addEventListener("submit", (e) => {
     case "watch":
       if (!ids.length || ids.length > state.panels)
         return ($(".error").textContent =
-          "Pilih 1 sampai " + state.panels + " akun.");
+          "Choose 1 to " + state.panels + " accounts.");
       state.watched = ids;
       break;
     case "skill": {
@@ -725,9 +725,9 @@ document.addEventListener("submit", (e) => {
         index = Number(form.dataset.index);
       if (!text.trim()) return form.elements.text.focus();
       if (text.length > BACKUP_LIMITS.maxSkillText || text.includes("\0"))
-        return form.querySelector(".error").textContent = "Isi Skill tidak valid atau terlalu panjang.";
-      if (duplicateEntry(state.skills,{name,text},index)) return form.querySelector(".error").textContent="Instruksi Skill ini sudah ada.";
-      if(index<0 && state.skills.length>=collectionMax) return form.querySelector(".error").textContent="Maksimal 100 Skill.";
+        return form.querySelector(".error").textContent = "The Skill content is invalid or too long.";
+      if (duplicateEntry(state.skills,{name,text},index)) return form.querySelector(".error").textContent="These Skill instructions already exist.";
+      if(index<0 && state.skills.length>=collectionMax) return form.querySelector(".error").textContent="Maximum of 100 Skills.";
       const from = Number(data.get("owner")) || 0;
       if (index < 0)
         state.skills.push({ name, text, from, links: [], revision: 1 });
@@ -748,7 +748,7 @@ document.addEventListener("submit", (e) => {
     Object.assign(state, before);
     return;
   }
-  if (form.id === "profile") notice("Nama disimpan");
+  if (form.id === "profile") notice("Name saved");
   dialog.close();
   render();
 });

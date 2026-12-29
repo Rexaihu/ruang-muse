@@ -436,7 +436,7 @@
     const rows=pending.slice(0,8).map(p=>{
       const choice=choiceFor(p);
       if(!choice || pending.filter(x=>x.id===p.id).length!==1)
-        return {text:"Perlu ditinjau di Muse."};
+        return {text:"Needs review in Muse."};
       const existing=[...choices.values()].find(x=>matchesChoice(x,choice));
       const item=existing && performance.now()-existing.at<120000 ? existing : {...choice,ticket:crypto.randomUUID(),at:performance.now()};
       next.set(item.ticket,item);
@@ -837,8 +837,8 @@
   const QUOTA_MIN_TS = 1577836800000; // 2020-01-01
   const QUOTA_MAX_TS = 4102444800000; // 2100-01-01
   const PLAN_LABELS = {
-    HATCH_FREE: "Gratis",
-    FREE: "Gratis",
+    HATCH_FREE: "Free",
+    FREE: "Free",
     PRODUCT_TIER_1: "Power",
     POWER: "Power",
     PRODUCT_TIER_2: "Maximum",
@@ -1741,7 +1741,7 @@
     return null;
   }
   function parseDomPlan(text) {
-    if (/\b(?:paket\s+gratis|free\s+plan)\b/i.test(text)) return "Gratis";
+    if (/\b(?:paket\s+gratis|free\s+plan)\b/i.test(text)) return "Free";
     if (/\b(?:paket\s+power|power\s+plan)\b/i.test(text)) return "Power";
     if (/\b(?:paket\s+maximum|maximum\s+plan)\b/i.test(text)) return "Maximum";
     if (/\b(?:paket\s+pro|pro\s+plan)\b/i.test(text)) return "Pro";

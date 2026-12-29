@@ -49,7 +49,7 @@ final class UpdateChecker {
         if (waitMs > 0L) {
             inFlight.set(false);
             long waitSec = Math.max(1L, (waitMs + 999L) / 1000L);
-            emitError(current, "Tunggu " + waitSec + " detik sebelum memeriksa update lagi.");
+            emitError(current, "Wait " + waitSec + " seconds before checking for updates again.");
             return;
         }
 
@@ -60,7 +60,7 @@ final class UpdateChecker {
                 String tag = release.optString("tag_name", "").trim();
                 String normalized = VersionCompare.normalize(tag);
                 if (normalized == null) {
-                    emitError(current, "Tag versi dari GitHub tidak dapat dikenali.");
+                    emitError(current, "Version tag from GitHub could not be recognized.");
                     return;
                 }
                 boolean newer = VersionCompare.isNewer(tag, current);
@@ -81,17 +81,17 @@ final class UpdateChecker {
                     if (!closed && !activity.isDestroyed()) activity.event(event);
                 });
             } catch (SocketTimeoutException ex) {
-                emitError(current, "Waktu koneksi ke GitHub habis. Periksa koneksi lalu coba lagi.");
+                emitError(current, "Connection to GitHub timed out. Check your connection and try again.");
             } catch (UnknownHostException | ConnectException | NoRouteToHostException ex) {
-                emitError(current, "Tidak dapat terhubung ke GitHub. Periksa koneksi internet.");
+                emitError(current, "Could not connect to GitHub. Check your internet connection.");
             } catch (SSLException ex) {
-                emitError(current, "Koneksi aman (HTTPS) ke GitHub gagal diverifikasi.");
+                emitError(current, "Secure (HTTPS) connection to GitHub could not be verified.");
             } catch (HttpStatusException ex) {
                 emitError(current, ex.userMessage);
             } catch (JSONException ex) {
-                emitError(current, "Respons informasi rilis dari GitHub tidak dapat dibaca.");
+                emitError(current, "Release information response from GitHub could not be read.");
             } catch (Exception ex) {
-                emitError(current, "Gagal memeriksa update. Coba lagi nanti.");
+                emitError(current, "Failed to check for updates. Try again later.");
             } finally {
                 inFlight.set(false);
             }
@@ -109,7 +109,7 @@ final class UpdateChecker {
             URL url = new URL(target);
             if (!"https".equalsIgnoreCase(url.getProtocol())
                 || !"api.github.com".equalsIgnoreCase(url.getHost())) {
-                throw new HttpStatusException("Alamat pengecekan update tidak valid.");
+                throw new HttpStatusException("Invalid update check address.");
             }
             HttpsURLConnection conn = (HttpsURLConnection) url.openConnection();
             try {
@@ -126,19 +126,19 @@ final class UpdateChecker {
                 if (code == 301 || code == 302 || code == 307 || code == 308) {
                     String loc = conn.getHeaderField("Location");
                     if (loc == null || !loc.startsWith("https://api.github.com/")) {
-                        throw new HttpStatusException("Pengalihan tidak aman dari server update ditolak.");
+                        throw new HttpStatusException("Unsafe redirect from the update server rejected.");
                     }
                     target = loc;
                     continue;
                 }
                 if (code == 403) {
-                    throw new HttpStatusException("Permintaan ke GitHub dibatasi sementara (HTTP 403). Coba lagi nanti.");
+                    throw new HttpStatusException("Requests to GitHub are temporarily limited (HTTP 403). Try again later.");
                 }
                 if (code == 404) {
-                    throw new HttpStatusException("Rilis belum ditemukan di GitHub (HTTP 404).");
+                    throw new HttpStatusException("Release not found on GitHub yet (HTTP 404).");
                 }
                 if (code < 200 || code >= 300) {
-                    throw new HttpStatusException("Server GitHub mengembalikan kesalahan (HTTP " + code + ").");
+                    throw new HttpStatusException("GitHub server returned an error (HTTP " + code + ").");
                 }
                 String body = VersionCompare.readStreamBoundedWithDeadline(
                     conn.getInputStream(), MAX_RESPONSE_BYTES, deadlineNanos, System::nanoTime
@@ -148,7 +148,7 @@ final class UpdateChecker {
                 conn.disconnect();
             }
         }
-        throw new HttpStatusException("Terlalu banyak pengalihan saat memeriksa update.");
+        throw new HttpStatusException("Too many redirects while checking for updates.");
     }
 
     private static String sanitizeShort(String s, int maxLen) {

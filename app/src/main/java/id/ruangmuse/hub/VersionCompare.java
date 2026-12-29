@@ -141,7 +141,7 @@ final class VersionCompare {
         Parsed pa = parse(a);
         Parsed pb = parse(b);
         if (pa == null || pb == null) {
-            throw new IllegalArgumentException("Format versi tidak valid.");
+            throw new IllegalArgumentException("Invalid version format.");
         }
         int len = Math.max(pa.core.length, pb.core.length);
         for (int i = 0; i < len; i++) {
@@ -216,7 +216,7 @@ final class VersionCompare {
     static String readStreamBoundedWithDeadline(InputStream in, int maxBytes,
                                                 long deadlineNanos, LongSupplier nanoClock)
             throws IOException {
-        if (in == null) throw new IOException("Respons kosong.");
+        if (in == null) throw new IOException("Empty response.");
         try (InputStream stream = in) {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] buf = new byte[8192];
@@ -232,7 +232,7 @@ final class VersionCompare {
                 if (n == -1) break;
                 total += n;
                 if (total > maxBytes) {
-                    throw new IOException("Respons melebihi batas ukuran.");
+                    throw new IOException("Response exceeds the size limit.");
                 }
                 out.write(buf, 0, n);
             }

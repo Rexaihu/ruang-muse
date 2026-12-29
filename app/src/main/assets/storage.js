@@ -55,13 +55,13 @@ function readConfig(defaults) {
       raw = backup;
       problem(
         "restore",
-        "Konfigurasi dipulihkan dari salinan terakhir. Periksa daftar akun.",
+        "Configuration restored from the last copy. Check your account list.",
       );
     } else {
       recovery = true;
       problem(
         "restore",
-        "Konfigurasi rusak. Profil di perangkat tetap dipertahankan. Buka Pengaturan untuk memulihkan daftar.",
+        "Configuration is damaged. Profiles on this device are still preserved. Open Settings to restore the list.",
       );
       raw = isRecord(raw) ? raw : {};
     }
@@ -92,18 +92,18 @@ function readConfig(defaults) {
   if (accounts.length > MAX_ACCOUNTS) {
     problem(
       "accountLimit",
-      "Jumlah akun (" +
+      "Number of accounts (" +
         accounts.length +
-        ") melebihi batas maksimal " +
+        ") exceeds the maximum of " +
         MAX_ACCOUNTS +
-        ". Hapus sebagian akun sebelum menambah akun baru.",
+        ". Delete some accounts before adding a new one.",
     );
   }
   const items = records(raw.skills).filter(
     (x) => typeof x.name === "string" && typeof x.text === "string",
   );
   if (items.length !== (raw.skills?.length ?? 0) || !Array.isArray(raw.skills))
-    problem("skills", "Sebagian data Skill tidak terbaca. Periksa Skill Tim.");
+    problem("skills", "Some Skill data could not be read. Check Team Skills.");
   const skills = items.map((x) => ({
     name: x.name,
     text: x.text,
@@ -150,7 +150,7 @@ function readWork() {
   ) {
     problem(
       "recoverLog",
-      "Riwayat rusak. Aktivitas baru hanya tersedia sementara. Untuk menyimpan lagi, hapus riwayat aktivitas di Pengaturan.",
+      "History is damaged. New activity is only available temporarily. To save again, delete the activity history in Settings.",
     );
   }
   if (!isRecord(raw)) return out;
@@ -276,7 +276,7 @@ function writeWork(reset = false) {
   } catch {}
   problem(
     "work",
-    "Penyimpanan aktivitas gagal. Perubahan riwayat belum tersimpan. Periksa ruang perangkat.",
+    "Saving activity failed. History changes have not been saved yet. Check your device storage.",
   );
   return false;
 }

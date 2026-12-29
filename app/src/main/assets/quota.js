@@ -1,12 +1,12 @@
 // Local quota sanitization/formatting, radar status derivation, avatar color palette,
 // and quota-aware account sorting. Pure local logic, zero network access.
 const AVATAR_COLORS = [
-  { id: "violet", label: "Ungu" },
-  { id: "indigo", label: "Nila" },
+  { id: "violet", label: "Violet" },
+  { id: "indigo", label: "Indigo" },
   { id: "plum", label: "Plum" },
-  { id: "slate", label: "Batu" },
-  { id: "teal", label: "Toska" },
-  { id: "rose", label: "Mawar" },
+  { id: "slate", label: "Slate" },
+  { id: "teal", label: "Teal" },
+  { id: "rose", label: "Rose" },
 ];
 const AVATAR_COLOR_SET = new Set(AVATAR_COLORS.map((c) => c.id));
 
@@ -27,9 +27,9 @@ function avatarInitials(name) {
 }
 
 const SORT_MODES = {
-  default: "Urutan bawaan",
-  quota_desc: "Kuota terbanyak",
-  quota_asc: "Kuota tersedikit",
+  default: "Default order",
+  quota_desc: "Most quota remaining",
+  quota_asc: "Least quota remaining",
 };
 
 function validSortMode(value) {
@@ -39,10 +39,10 @@ function validSortMode(value) {
 }
 
 const QUOTA_SOURCES = {
-  dom: "panel DOM",
+  dom: "DOM panel",
   action: "server action",
   rest: "API",
-  hydrated: "halaman",
+  hydrated: "page",
 };
 
 const QUOTA_REASON_TOKEN_RE =
@@ -123,12 +123,12 @@ function formatExtraTokens(tokens) {
   if (!Number.isFinite(n) || n <= 0) return "";
   const fmt = (val) => {
     const rounded = val >= 100 ? Math.round(val) : Math.round(val * 10) / 10;
-    return String(rounded).replace(".", ",");
+    return String(rounded);
   };
-  if (n >= 1e9) return "+" + fmt(n / 1e9) + " miliar token";
-  if (n >= 1e6) return "+" + fmt(n / 1e6) + " jt token";
-  if (n >= 1e3) return "+" + fmt(n / 1e3) + " rb token";
-  return "+" + Math.round(n) + " token";
+  if (n >= 1e9) return "+" + fmt(n / 1e9) + "B tokens";
+  if (n >= 1e6) return "+" + fmt(n / 1e6) + "M tokens";
+  if (n >= 1e3) return "+" + fmt(n / 1e3) + "K tokens";
+  return "+" + Math.round(n) + " tokens";
 }
 
 function formatResetTime(resetsAt, now = Date.now(), dateOnly = false) {
@@ -146,13 +146,13 @@ function formatResetTime(resetsAt, now = Date.now(), dateOnly = false) {
       59,
       999,
     ).getTime();
-    if (endOfDay < now) return "Jadwal reset lewat";
+    if (endOfDay < now) return "Reset time has passed";
   } else if (ts <= now) {
-    return "Jadwal reset lewat";
+    return "Reset time has passed";
   }
   const timeStr = dateOnly
     ? ""
-    : dt.toLocaleTimeString("id-ID", {
+    : dt.toLocaleTimeString("en-US", {
         hour: "2-digit",
         minute: "2-digit",
       });
@@ -160,7 +160,7 @@ function formatResetTime(resetsAt, now = Date.now(), dateOnly = false) {
     dt.getFullYear() === nowDt.getFullYear() &&
     dt.getMonth() === nowDt.getMonth() &&
     dt.getDate() === nowDt.getDate();
-  if (sameDay) return dateOnly ? "Reset hari ini" : "Reset hari ini, " + timeStr;
+  if (sameDay) return dateOnly ? "Resets today" : "Resets today, " + timeStr;
   const tomorrow = new Date(
     nowDt.getFullYear(),
     nowDt.getMonth(),
@@ -170,21 +170,21 @@ function formatResetTime(resetsAt, now = Date.now(), dateOnly = false) {
     dt.getFullYear() === tomorrow.getFullYear() &&
     dt.getMonth() === tomorrow.getMonth() &&
     dt.getDate() === tomorrow.getDate();
-  if (isTomorrow) return dateOnly ? "Reset besok" : "Reset besok, " + timeStr;
-  const dateStr = dt.toLocaleDateString("id-ID", {
+  if (isTomorrow) return dateOnly ? "Resets tomorrow" : "Resets tomorrow, " + timeStr;
+  const dateStr = dt.toLocaleDateString("en-US", {
     weekday: "short",
     day: "numeric",
     month: "short",
   });
-  return dateOnly ? "Reset " + dateStr : "Reset " + dateStr + ", " + timeStr;
+  return dateOnly ? "Resets " + dateStr : "Resets " + dateStr + ", " + timeStr;
 }
 
 const RADAR_LABELS = {
-  working: "Bekerja",
-  done: "Selesai",
-  waiting: "Menunggu persetujuan",
-  asleep: "Tidur",
-  unread: "Belum terbaca",
+  working: "Working",
+  done: "Done",
+  waiting: "Waiting for approval",
+  asleep: "Asleep",
+  unread: "Unread",
 };
 
 function mapRawToRadarLabel(rawStatus) {
@@ -214,7 +214,7 @@ function deriveAccountStatus(a, ctx) {
     return {
       code: "asleep",
       label: RADAR_LABELS.asleep,
-      subLabel: prev ? "Terakhir · " + prev : RADAR_LABELS.unread,
+      subLabel: prev ? "Last · " + prev : RADAR_LABELS.unread,
       when,
       fromLastMonitor: !!prev,
     };
@@ -254,7 +254,7 @@ function deriveAccountStatus(a, ctx) {
     subLabel: effectiveLive
       ? mapRawToRadarLabel(effectiveLive)
       : note
-        ? "Terakhir · " + note
+        ? "Last · " + note
         : "",
     when,
     fromLastMonitor: !effectiveLive && !!note,
@@ -311,8 +311,8 @@ function quotaBlock(a) {
   if (!storedQuota) {
     const text =
       active && live?.status === "loading"
-        ? "Membaca kuota…"
-        : "Kuota belum terbaca";
+        ? "Reading quota…"
+        : "Quota not read yet";
     return `<div class="quota-box quota-empty" data-quota="${a.id}"><span class="quota-muted">${text}</span></div>`;
   }
 
@@ -329,10 +329,10 @@ function quotaBlock(a) {
   const tone = quotaTone(pct);
 
   const timePrefix = !active
-    ? "Terakhir terbaca · "
+    ? "Last read · "
     : isFresh
-      ? "Dibaca "
-      : "Terakhir · ";
+      ? "Read "
+      : "Last · ";
 
   const metaParts = [];
   if (extraStr)
@@ -342,10 +342,10 @@ function quotaBlock(a) {
 
   return `<div class="quota-box ${!active || failedRefresh ? "quota-stale" : ""}" data-quota="${a.id}">
     <div class="quota-head">
-      <span class="quota-title">${failedRefresh ? "Kuota belum terbaca" : `Sisa kuota <b>${pct}%</b>`}</span>
-      <small class="quota-time">${failedRefresh ? `Terakhir ${pct}% · ` : timePrefix}<span data-time="${storedQuota.fetchedAt}">${relative(storedQuota.fetchedAt)}</span></small>
+      <span class="quota-title">${failedRefresh ? "Quota not read yet" : `Quota remaining <b>${pct}%</b>`}</span>
+      <small class="quota-time">${failedRefresh ? `Last ${pct}% · ` : timePrefix}<span data-time="${storedQuota.fetchedAt}">${relative(storedQuota.fetchedAt)}</span></small>
     </div>
-    <svg class="quota-bar" viewBox="0 0 100 6" preserveAspectRatio="none" role="progressbar" aria-label="Sisa kuota mingguan" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><rect width="100" height="6" rx="3" class="quota-track"></rect>${pct > 0 ? `<rect width="${pct}" height="6" rx="3" class="quota-fill ${tone}"></rect>` : ""}</svg>
+    <svg class="quota-bar" viewBox="0 0 100 6" preserveAspectRatio="none" role="progressbar" aria-label="Weekly quota remaining" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><rect width="100" height="6" rx="3" class="quota-track"></rect>${pct > 0 ? `<rect width="${pct}" height="6" rx="3" class="quota-fill ${tone}"></rect>` : ""}</svg>
     ${metaParts.length ? `<div class="quota-meta">${metaParts.join("")}</div>` : ""}
   </div>`;
 }

@@ -6,15 +6,15 @@ const folded = s => s.normalize("NFKC").trim().replace(/\s+/g," ").toLowerCase()
 
 // One canonical folder for display, search and filtering. Preserve original
 // folder values in exports, including older entries with a blank folder.
-const folderName = item => item.folder || "Umum";
+const folderName = item => item.folder || "General";
 
 function collectionTools(kind) {
   const skills = kind === "skills";
   return `<div class="collection-tools">
-  <input type="search" id="librarySearch" aria-label="Cari koleksi" value="${escapeText(searchTerms[kind])}" placeholder="Cari judul atau isi…">
+  <input type="search" id="librarySearch" aria-label="Search collection" value="${escapeText(searchTerms[kind])}" placeholder="Search title or content…">
   <div class="row">
-  ${btn("importCollection","FolderOpen",skills?"Pulihkan Skill":"Impor JSON","border",kind)}
-  ${btn("exportCollection","FileText",skills?"Backup Skill":"Ekspor JSON","border",kind)}
+  ${btn("importCollection","FolderOpen",skills?"Restore Skills":"Import JSON","border",kind)}
+  ${btn("exportCollection","FileText",skills?"Back Up Skills":"Export JSON","border",kind)}
   </div></div>`;
 }
 function filterCollection(){
@@ -27,7 +27,7 @@ function filterCollection(){
       (page==="stock" && !!selectedFolder && selectedFolder!==folderName(item));
     if (!el.hidden) count++;
   });
-  $("#libraryCount").textContent = count+" hasil";
+  $("#libraryCount").textContent = count+" results";
 }
 document.addEventListener("input", e=>{
   if(e.target.id==="librarySearch"){
@@ -44,22 +44,22 @@ document.addEventListener("change", e=>{
 function stockPage(){
   const folders = [...new Set(state.stock.map(folderName))].sort();
   if (!folders.includes(selectedFolder)) selectedFolder="";
-  return title("Stok Konten","Simpan prompt di perangkat. Ekspor koleksi secara terpisah dari backup profil.",btn("newStock","Plus","Tambah konten","primary"))+
+  return title("Content Stock","Save prompts on this device. Export the collection separately from your profile backup.",btn("newStock","Plus","Add content","primary"))+
     collectionTools("stock")+
-    `<label>Folder<select id="stockFolder"><option value="">Semua folder</option>${folders.map(f=>`<option value="${escapeText(f)}" ${f===selectedFolder?"selected":""}>${escapeText(f)}</option>`).join("")}</select></label>
+    `<label>Folder<select id="stockFolder"><option value="">All folders</option>${folders.map(f=>`<option value="${escapeText(f)}" ${f===selectedFolder?"selected":""}>${escapeText(f)}</option>`).join("")}</select></label>
     <small id="libraryCount"></small><div class="panels">${state.stock.map((s,i)=>
       `<article class="skill" data-entry="${i}"><small>${escapeText(folderName(s))}</small>
       <h3>${escapeText(s.name)}</h3><p>${escapeText(s.text)}</p>
-      <div class="row">${tool("editStock","Pencil","Edit konten",i)}${tool("removeStock","Trash2","Hapus konten",i,"danger")}${btn("useStock","Send","Broadcast","soft",i)}</div></article>`).join("")}</div>`+
-    (state.stock.length?"":empty("Belum ada konten. Tambahkan prompt pertama kamu."));
+      <div class="row">${tool("editStock","Pencil","Edit content",i)}${tool("removeStock","Trash2","Delete content",i,"danger")}${btn("useStock","Send","Broadcast","soft",i)}</div></article>`).join("")}</div>`+
+    (state.stock.length?"":empty("No content yet. Add your first prompt."));
 }
 function editStock(i){
   const s=state.stock[i]||{name:"",text:"",folder:selectedFolder};
-  showDialog(i<0?"Tambah konten":"Edit konten",`<form id="stockForm" data-index="${i}">
-    <label>Judul<input name="name" required maxlength="50" value="${escapeText(s.name)}"></label>
-    <label>Folder<input name="folder" maxlength="40" placeholder="Umum" value="${escapeText(s.folder)}"></label>
+  showDialog(i<0?"Add content":"Edit content",`<form id="stockForm" data-index="${i}">
+    <label>Title<input name="name" required maxlength="50" value="${escapeText(s.name)}"></label>
+    <label>Folder<input name="folder" maxlength="40" placeholder="General" value="${escapeText(s.folder)}"></label>
     <label>Prompt<textarea name="text" required maxlength="12000">${escapeText(s.text)}</textarea></label>
-    <small class="error"></small><button class="primary">Simpan</button></form>`);
+    <small class="error"></small><button class="primary">Save</button></form>`);
 }
 function duplicateEntry(items,item,except=-1){
   // Search folding must not rewrite or merge meaningful case/indentation.
@@ -89,14 +89,14 @@ function saveStock(form,data){
   const i=Number(form.dataset.index), next=state.stock.slice();
   try {
     const item=normalizedEntry(Object.fromEntries(data),"stock");
-    if(duplicateEntry(next,item,i)) return form.querySelector(".error").textContent="Prompt ini sudah ada.";
+    if(duplicateEntry(next,item,i)) return form.querySelector(".error").textContent="This prompt already exists.";
     if(i<0) next.push(item); else next[i]=item;
     if(next.length>collectionMax) throw Error();
     commitCollection("stock",next);
-  } catch { form.querySelector(".error").textContent="Periksa judul, folder dan isi. Maksimal 100 konten."; }
+  } catch { form.querySelector(".error").textContent="Check the title, folder, and content. Up to 100 items."; }
 }
 function previewCollection(kind,raw){
-  if(dialog.open || page!==kind) return notice("Buka kembali koleksi dan ulangi impor.");
+  if(dialog.open || page!==kind) return notice("Reopen the collection and try the import again.");
   importPreview=null;
   try {
     const data=JSON.parse(raw);
@@ -108,24 +108,24 @@ function previewCollection(kind,raw){
       if(!duplicateEntry(next,s)){next.push(s);added.push(s);}
     }
     if(next.length>collectionMax) throw Error();
-    if(!added.length) return notice("Semua entri identik sudah tersimpan.");
+    if(!added.length) return notice("All identical entries are already saved.");
     importPreview={kind,next,original:state[kind]};
-    showDialog("Tinjau impor",`<p>${added.length} baru · ${data.items.length-added.length} entri identik dilewati. Perbedaan huruf dan spasi dipertahankan.</p>
+    showDialog("Review import",`<p>${added.length} new · ${data.items.length-added.length} identical entries skipped. Differences in case and spacing are preserved.</p>
       <div class="review">${added.map(s=>`<details><summary>${escapeText(s.name)}</summary><div dir="auto">${escapeText(s.text)}</div></details>`).join("")}</div>
-      ${btn("commitImport","","Tambahkan","primary")}`);
-  } catch { notice("Format koleksi salah atau jumlah melebihi 100. Tidak ada perubahan."); }
+      ${btn("commitImport","","Add","primary")}`);
+  } catch { notice("The collection format is invalid or it contains more than 100 items. Nothing was changed."); }
 }
 function libraryAction(act,id){
   const i=Number(id);
   switch(act){
     case "newStock": editStock(-1); break;
     case "editStock": editStock(i); break;
-    case "removeStock": confirmAction("Hapus konten?",escapeText(state.stock[i].name),"dropStock","Hapus",i); break;
+    case "removeStock": confirmAction("Delete content?",escapeText(state.stock[i].name),"dropStock","Delete",i); break;
     case "dropStock": commitCollection("stock",state.stock.filter((_,j)=>j!==i)); break;
     case "useStock":
-      if(!state.accounts.length){notice("Tambahkan akun dahulu."); break;}
+      if(!state.accounts.length){notice("Add an account first."); break;}
       if(draft.text||draft.files.length||reading||draft.failedOnly||draft.recipients.length){
-        confirmAction("Ganti draf Broadcast?","Pesan, lampiran dan tujuan sebelumnya akan dilepas.","fillDraft","Ganti draf",i); break;
+        confirmAction("Replace Broadcast draft?","The previous message, attachments, and recipients will be cleared.","fillDraft","Replace draft",i); break;
       }
       // fall through
     case "fillDraft":
@@ -136,11 +136,11 @@ function libraryAction(act,id){
     case "commitImport":
       if(importPreview?.kind===page && state[page]===importPreview.original)
         commitCollection(page,importPreview.next);
-      else notice("Koleksi berubah. Ulangi impor.");
+      else notice("The collection changed. Try the import again.");
       importPreview=null; break;
     case "exportCollection":
-      if(!state[id].length) notice("Koleksi kosong.");
-      else showDialog("Ekspor koleksi",`<p>Berkas JSON berisi judul dan instruksi tanpa enkripsi. Akun dan tautan Skill tidak disertakan. Simpan di lokasi pribadi.</p>${btn("writeCollection","","Pilih lokasi","primary",id)}`);
+      if(!state[id].length) notice("The collection is empty.");
+      else showDialog("Export collection",`<p>The JSON file contains titles and instructions without encryption. Accounts and Skill links are not included. Store it somewhere private.</p>${btn("writeCollection","","Choose location","primary",id)}`);
       break;
     case "writeCollection":{
       const items=state[id].map(({name,text,folder})=>({name,text,folder}));

@@ -183,8 +183,9 @@ function paintSky(now=new Date()){
   const t=minutes/60;
   const period=t<5||t>=18?"malam":t<10?"pagi":t<15?"siang":"sore";
   hero.dataset.period=period;
-  hero.querySelector("h1").textContent="Selamat "+period+(state.name?", "+state.name.split(" ")[0]:"")+"!";
-  hero.querySelector("time").textContent=now.toLocaleDateString("id-ID",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+  const greeting={malam:"Good evening",pagi:"Good morning",siang:"Good afternoon",sore:"Good afternoon"}[period];
+  hero.querySelector("h1").textContent=greeting+(state.name?", "+state.name.split(" ")[0]:"")+"!";
+  hero.querySelector("time").textContent=now.toLocaleDateString("en-US",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
   const prev=Number(canvas.dataset.hour);
   canvas.dataset.hour=t;
   skyEffects(hero,look,t);

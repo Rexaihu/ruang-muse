@@ -180,7 +180,7 @@ public final class MainActivity extends Activity {
                 if(!isFinishing()&&!isDestroyed()){
                     clearBoard();
                     initDashboard();
-                    toast("Dasbor dimuat ulang. Periksa pengiriman terakhir sebelum mengulang.");
+                    toast("Dashboard reloaded. Check your last submission before retrying.");
                 }
                 return true;
             }
@@ -396,14 +396,14 @@ public final class MainActivity extends Activity {
                     if ("copy".equals(mode)) {
                         getSystemService(ClipboardManager.class).setPrimaryClip(
                             ClipData.newPlainText("Skill",cmd.getString("text")));
-                        toast("Teks disalin");
+                        toast("Text copied");
                         return;
                     }
                     JSONArray accounts = cmd.getJSONArray("accounts");
                     List<String> ids = new ArrayList<>();
                     if (accounts.length()==0 || ("monitor".equals(mode)&&accounts.length()>4)) return;
                     if (accounts.length()>BackupPolicy.MAX_ACCOUNTS) {
-                        toast("Maksimal "+BackupPolicy.MAX_ACCOUNTS+" akun dapat diproses sekaligus.");
+                        toast("At most "+BackupPolicy.MAX_ACCOUNTS+" accounts can be processed at once.");
                         int capped = Math.min(accounts.length(), 200);
                         if ("deliver".equals(mode)) {
                             String batch = cmd.optString("batch", "");
@@ -508,7 +508,7 @@ public final class MainActivity extends Activity {
                         }
                     }
                     sync();
-                } catch (JSONException ex) { toast("Data akun tidak dapat dibaca."); }
+                } catch (JSONException ex) { toast("Account data could not be read."); }
             });
         }
     }
@@ -603,15 +603,15 @@ public final class MainActivity extends Activity {
     private boolean wake(String key) {
         if(sessions.containsKey(key))return true;
         if(sessions.size()>=BackupPolicy.MAX_ACCOUNTS){
-            toast("Batas maksimal "+BackupPolicy.MAX_ACCOUNTS+" ruang aktif tercapai. Tidurkan ruang lain dulu.");
+            toast("Maximum of "+BackupPolicy.MAX_ACCOUNTS+" active rooms reached. Put another room to sleep first.");
             return false;
         }
         if(memoryLow()){
-            toast("Memori perangkat hampir habis. Tidurkan ruang lain dulu.");
+            toast("Device memory is almost full. Put another room to sleep first.");
             return false;
         }
         if (!supported) {
-            toast("Perbarui Android System WebView dan Chrome untuk mengaktifkan profil terpisah.");
+            toast("Update Android System WebView and Chrome to enable separate profiles.");
             return false;
         }
         WebView remote = null;
@@ -620,7 +620,7 @@ public final class MainActivity extends Activity {
             WebViewCompat.setProfile(remote,"muse_"+key);
         } catch (RuntimeException unavailable) {
             if(remote!=null)remote.destroy();
-            toast("Profil terpisah tidak tersedia. Perbarui Android System WebView.");
+            toast("Separate profiles are not available. Update Android System WebView.");
             return false;
         }
         configure(remote);
@@ -705,31 +705,31 @@ public final class MainActivity extends Activity {
             return;
         }
         if (!canShowModalDialog()) {
-            toast("Selesaikan dialog lain sebelum menghapus profil lokal lama.");
+            toast("Close the other dialog before deleting old local profiles.");
             return;
         }
         StringBuilder msg = new StringBuilder();
-        msg.append("Ruang lama sudah ditutup. Jadwalkan penghapusan ");
+        msg.append("The old rooms are closed. Schedule deletion of ");
         if (!validKeys.isEmpty()) {
-            msg.append(validKeys.size()).append(" profil sesi lokal lama");
+            msg.append(validKeys.size()).append(" old local session profiles");
             if (!validAvatars.isEmpty()) {
-                msg.append(" serta ").append(validAvatars.size()).append(" berkas avatar lama");
+                msg.append(" and ").append(validAvatars.size()).append(" old avatar files");
             }
         } else {
-            msg.append(validAvatars.size()).append(" berkas avatar lama");
+            msg.append(validAvatars.size()).append(" old avatar files");
         }
-        msg.append("? Jika batal, data login lama tetap tersimpan di perangkat. Daftar akun baru tetap tersimpan.");
+        msg.append("? If you cancel, the old login data stays on the device. The new account list stays saved.");
 
         AlertDialog prompt = new AlertDialog.Builder(this)
-            .setTitle("Hapus profil lokal lama?")
+            .setTitle("Delete old local profiles?")
             .setMessage(msg.toString())
-            .setNegativeButton("Batal", null)
-            .setPositiveButton("Hapus Profil Lama", (d, w) -> {
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Delete Old Profiles", (d, w) -> {
                 if (!validKeys.isEmpty()) {
                     Set<String> deletes = pending();
                     deletes.addAll(validKeys);
                     if (!prefs.edit().putStringSet("delete", deletes).commit()) {
-                        toast("Penjadwalan penghapusan profil lama belum tersimpan.");
+                        toast("Scheduling deletion of old profiles has not been saved yet.");
                     }
                     if (supported) cleanProfiles();
                 }
@@ -747,23 +747,23 @@ public final class MainActivity extends Activity {
 
     private void openReleaseUrl(String rawUrl) {
         if (!VersionCompare.isSafeReleaseUrl(rawUrl)) {
-            toast("Alamat halaman rilis tidak valid.");
+            toast("Invalid release page address.");
             return;
         }
         if (!canShowModalDialog()) return;
         Uri uri = Uri.parse(rawUrl);
         String destination = destinationLabel(uri);
         AlertDialog prompt = new AlertDialog.Builder(this)
-            .setTitle("Buka halaman rilis?")
-            .setMessage("Buka " + destination + " di browser eksternal untuk melihat detail dan mengunduh pembaruan secara manual?")
-            .setNegativeButton("Batal", null)
-            .setPositiveButton("Buka", (d, w) -> {
+            .setTitle("Open release page?")
+            .setMessage("Open " + destination + " in an external browser to see the details and download the update manually?")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Open", (d, w) -> {
                 Intent viewIntent = new Intent(Intent.ACTION_VIEW, uri)
                     .addCategory(Intent.CATEGORY_BROWSABLE);
                 try {
                     startActivity(viewIntent);
                 } catch (ActivityNotFoundException ex) {
-                    toast("Browser tidak tersedia untuk membuka halaman rilis.");
+                    toast("No browser available to open the release page.");
                 }
             })
             .create();
@@ -823,7 +823,7 @@ public final class MainActivity extends Activity {
             }
             if (!isSessionActiveAndVisible(key, view) || !canShowModalDialog()) return false;
             if (windowTransports.size() >= 4) {
-                toast("Terlalu banyak jendela baru sekaligus.");
+                toast("Too many new windows at once.");
                 return false;
             }
             WebView transport = null;
@@ -832,7 +832,7 @@ public final class MainActivity extends Activity {
                 if (supported) WebViewCompat.setProfile(transport, "muse_" + key);
             } catch (RuntimeException ex) {
                 if (transport != null) transport.destroy();
-                toast("Gagal memproses tautan jendela baru.");
+                toast("Failed to process the new-window link.");
                 return false;
             }
             WebSettings ts = transport.getSettings();
@@ -858,7 +858,7 @@ public final class MainActivity extends Activity {
                     destroyTransport(tvRef);
                     if (NavigationPolicy.shouldToastTransportTimeout(
                             sawBlank.get(), isSessionActiveAndVisible(key, view))) {
-                        toast("Tautan jendela baru tidak menyediakan alamat tujuan.");
+                        toast("New-window link does not provide a destination address.");
                     }
                 }
             };
@@ -995,13 +995,13 @@ public final class MainActivity extends Activity {
     }
 
     private static String hostLabel(Uri uri) {
-        if (uri == null) return "tautan tidak valid";
+        if (uri == null) return "invalid link";
         return NavigationPolicy.hostLabel(
                 uri.getScheme(), uri.getHost(), uri.getPort(), uri.getUserInfo());
     }
 
     private static String destinationLabel(Uri uri) {
-        if (uri == null) return "tautan tidak valid";
+        if (uri == null) return "invalid link";
         return NavigationPolicy.destinationLabel(
                 uri.getScheme(), uri.getHost(), uri.getPort(), uri.getUserInfo(),
                 uri.getEncodedPath(), uri.getEncodedQuery());
@@ -1024,21 +1024,21 @@ public final class MainActivity extends Activity {
             }
             if (!view.isShown() || (!hasGesture && !isRedirect)) {
                 record(key, host, false);
-                toast("Navigasi eksternal diblokir. Lihat Persetujuan.");
+                toast("External navigation blocked. See Approvals.");
                 return;
             }
             String accountName = names.get(key);
-            if (accountName == null) accountName = "Akun";
+            if (accountName == null) accountName = "Account";
             String destination = destinationLabel(uri);
             // WebView does not expose POST bodies in shouldInterceptRequest, so tapping
             // 'Buka' intentionally opens the destination URL with GET only.
             String message = NavigationPolicy.externalNavigationMessage(accountName, destination, method);
             AlertDialog prompt = new AlertDialog.Builder(MainActivity.this)
-                .setTitle("Buka situs lain?")
+                .setTitle("Open another site?")
                 .setMessage(message)
-                .setNegativeButton("Tolak",(d,n)->record(key,host,false))
+                .setNegativeButton("Reject",(d,n)->record(key,host,false))
                 .setOnCancelListener(d->record(key,host,false))
-                .setPositiveButton("Buka",(d,n)->{
+                .setPositiveButton("Open",(d,n)->{
                     if (sessions.get(key)==view && resumed && view.isShown()) {
                         String canonical = canonicalUrl(uri);
                         approved = canonical == null ? null
@@ -1054,7 +1054,7 @@ public final class MainActivity extends Activity {
         void handleNewWindow(WebView view, Uri uri, String method) {
             if (isDestroyed() || isFinishing() || sessions.get(key) != view) return;
             if (uri == null) {
-                if (resumed && view.isShown()) toast("Tautan jendela baru tidak valid.");
+                if (resumed && view.isShown()) toast("Invalid new-window link.");
                 return;
             }
             NavigationPolicy.NewWindowAction action = NavigationPolicy.decideNewWindow(
@@ -1075,27 +1075,27 @@ public final class MainActivity extends Activity {
                 case BLOCK_INSECURE -> {
                     record(key, hostLabel(uri), false);
                     if (resumed && view.isShown()) {
-                        toast("Tautan jendela baru diblokir (" + hostLabel(uri) + ").");
+                        toast("New-window link blocked (" + hostLabel(uri) + ").");
                     }
                     return;
                 }
                 case BLOCK_RECORD -> {
                     record(key, hostLabel(uri), false);
                     if (NavigationPolicy.shouldToastBlockedNewWindow(resumed)) {
-                        toast("Navigasi eksternal diblokir. Lihat Persetujuan.");
+                        toast("External navigation blocked. See Approvals.");
                     }
                     return;
                 }
                 case CONFIRM_TRUSTED_GET, CONFIRM_TRUSTED_GET_ONLY -> {
                     String accountName = names.get(key);
-                    if (accountName == null) accountName = "Akun";
+                    if (accountName == null) accountName = "Account";
                     String destination = destinationLabel(uri);
                     String detail = NavigationPolicy.trustedNewWindowMessage(accountName, destination, method);
                     AlertDialog prompt = new AlertDialog.Builder(MainActivity.this)
-                        .setTitle("Buka tautan di sesi ini?")
+                        .setTitle("Open link in this session?")
                         .setMessage(detail)
-                        .setNegativeButton("Batal", null)
-                        .setPositiveButton("Buka", (d, n) -> {
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Open", (d, n) -> {
                             if (isSessionActiveAndVisible(key, view)) {
                                 view.loadUrl(uri.toString());
                             }
@@ -1161,7 +1161,7 @@ public final class MainActivity extends Activity {
                 } else {
                     record(key, hostLabel(uri), false);
                     if (resumed && view.isShown()) {
-                        toast("Navigasi eksternal diblokir. Lihat Persetujuan.");
+                        toast("External navigation blocked. See Approvals.");
                     }
                 }
             });
@@ -1222,7 +1222,7 @@ public final class MainActivity extends Activity {
             } else {
                 record(key, hostLabel(uri), false);
                 if (resumed && v.isShown()) {
-                    toast("Navigasi eksternal diblokir. Lihat Persetujuan.");
+                    toast("External navigation blocked. See Approvals.");
                 }
             }
         }
@@ -1238,7 +1238,7 @@ public final class MainActivity extends Activity {
         @Override public void onReceivedError(WebView v,WebResourceRequest req,WebResourceError err) {
             if (req.isForMainFrame()) {
                 approved = null;
-                if (v.isShown()) toast("Gagal memuat halaman. Periksa jaringan lalu muat ulang.");
+                if (v.isShown()) toast("Failed to load the page. Check your network and reload.");
             }
         }
         @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail) {
@@ -1250,7 +1250,7 @@ public final class MainActivity extends Activity {
                 detach(v);
                 v.destroy();
                 toDashboard();
-                toast("Sesi dihentikan Android. Buka kembali akun untuk melanjutkan.");
+                toast("Session stopped by Android. Reopen the account to continue.");
             }
             return true;
         }
@@ -1326,7 +1326,7 @@ public final class MainActivity extends Activity {
         root.addView(board);
         LinearLayout bar=box(false);
         bar.setPadding(dp(3),0,dp(3),0);
-        bar.addView(action("←","Kembali",this::leaveRoom));
+        bar.addView(action("←","Back",this::leaveRoom));
         TextView heading=label(title,16,INK);
         if (overview && current == null) {
             heading.setAutoSizeTextTypeUniformWithConfiguration(11, 16, 1, TypedValue.COMPLEX_UNIT_SP);
@@ -1340,22 +1340,22 @@ public final class MainActivity extends Activity {
         TextView address=addresses.get(key);
         if (address==null) return;
         String host=url==null?null:Uri.parse(url).getHost();
-        address.setText(host==null?"Memuat…":host);
+        address.setText(host==null?"Loading…":host);
     }
     private void showRoom(String key) {
         WebView v=sessions.get(key);
         if (v==null) return;
         current=key;
         LinearLayout bar=startBoard(names.get(key));
-        bar.addView(action("↻","Muat ulang",v::reload));
-        bar.addView(action("Tidur","Tidurkan akun",()->{sleep(key);leaveRoom();}));
+        bar.addView(action("↻","Reload",v::reload));
+        bar.addView(action("Sleep","Put account to sleep",()->{sleep(key);leaveRoom();}));
         LinearLayout info=box(false);
         info.setBackgroundColor(0xffefedff);
         TextView address=label("",13,INK);
         addresses.put(key,address);
         setAddress(key,v.getUrl());
         grow(info,address);
-        info.addView(action("Muse","Beranda Muse",()->v.loadUrl(MUSE)));
+        info.addView(action("Muse","Muse home",()->v.loadUrl(MUSE)));
         board.addView(info,-1,dp(44));
         grow(board,v);
         v.requestFocus();
@@ -1414,7 +1414,7 @@ public final class MainActivity extends Activity {
         LinearLayout top = box(false);
         LinearLayout heading = box(true);
         heading.setGravity(Gravity.CENTER_VERTICAL);
-        heading.setContentDescription("Perbesar " + name);
+        heading.setContentDescription("Expand " + name);
         heading.setBackgroundResource(android.R.drawable.list_selector_background);
         heading.setOnClickListener(view -> {
             if (wake(key)) showRoom(key);
@@ -1430,10 +1430,10 @@ public final class MainActivity extends Activity {
             heading.addView(host, -1, -2);
         }
         grow(top, heading);
-        if (session != null) top.addView(action("↻", "Muat ulang " + name, session::reload));
+        if (session != null) top.addView(action("↻", "Reload " + name, session::reload));
         cell.addView(top, -1, dp(44));
         if (session == null) {
-            grow(cell, action("Bangunkan", "Bangunkan " + name, () -> {
+            grow(cell, action("Wake", "Wake " + name, () -> {
                 if (wake(key)) showMonitor();
             }));
         } else {
@@ -1452,7 +1452,7 @@ public final class MainActivity extends Activity {
             grow(board, monitorCell(watched.get(0)));
             return;
         }
-        TextView hint = label("Geser bilah nama akun untuk menggulir daftar.", 12, INK);
+        TextView hint = label("Swipe the account name bar to scroll the list.", 12, INK);
         hint.setGravity(Gravity.CENTER);
         hint.setBackgroundColor(0xfff8f9fd);
         board.addView(hint, -1, dp(28));
@@ -1492,16 +1492,16 @@ public final class MainActivity extends Activity {
     private void showMonitor() {
         overview=true;
         current=null;
-        LinearLayout bar=startBoard("Mode Pantau");
+        LinearLayout bar=startBoard("Monitor Mode");
         boolean column = prefs.getBoolean(COLUMN_MODE, false);
-        TextView layout = action(column ? "Grid" : "1 Kolom",
-            column ? "Beralih ke grid" : "Beralih ke satu kolom", () -> {
+        TextView layout = action(column ? "Grid" : "1 Column",
+            column ? "Switch to grid" : "Switch to a single column", () -> {
                 prefs.edit().putBoolean(COLUMN_MODE, !column).apply();
                 showMonitor();
             });
         layout.setTextSize(13);
         bar.addView(layout);
-        TextView picker = action("Pilih akun", "Pilih akun", this::chooseAccounts);
+        TextView picker = action("Choose accounts", "Choose accounts", this::chooseAccounts);
         picker.setTextSize(13);
         bar.addView(picker);
         if (column) {
@@ -1516,7 +1516,7 @@ public final class MainActivity extends Activity {
             grow(row,monitorCell(watched.get(i)));
         }
         if (watched.size() == 3) {
-            TextView empty = action("＋ Pilih akun", "Pilih akun keempat", this::chooseAccounts);
+            TextView empty = action("＋ Choose accounts", "Choose a fourth account", this::chooseAccounts);
             empty.setBackgroundColor(0xfff8f9fd);
             grow(row, empty);
         }
@@ -1537,12 +1537,12 @@ public final class MainActivity extends Activity {
     }
     @Override public void onLowMemory() {
         super.onLowMemory();
-        if(resumed) toast("Memori hampir habis. Tidurkan akun yang tidak digunakan.");
+        if(resumed) toast("Memory is almost full. Put unused accounts to sleep.");
     }
     @Override public void onTrimMemory(int level) {
         super.onTrimMemory(level);
         if(resumed && level==TRIM_MEMORY_RUNNING_LOW)
-            toast("RAM menipis. Kurangi jumlah ruang aktif.");
+            toast("RAM is running low. Reduce the number of active rooms.");
     }
     @Override public void onPause() {
         resumed=false;

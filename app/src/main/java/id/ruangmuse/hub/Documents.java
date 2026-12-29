@@ -63,15 +63,15 @@ final class Documents {
                 if(mime!=null && mime.contains("/")) accepts.add(mime);
             }
         }
-        if(params.isCaptureEnabled())activity.toast("Pilih foto atau video yang sudah disimpan.");
+        if(params.isCaptureEnabled())activity.toast("Choose an already-saved photo or video.");
         else if(accepts.isEmpty()&&params.getAcceptTypes().length>0)
-            activity.toast("Pilih tipe berkas yang didukung Muse.");
+            activity.toast("Choose a file type supported by Muse.");
         pick(CHAT,accepts.toArray(new String[0]),multiple);
         return true;
     }
     void chooseAvatar(){
         if(request==0 && !reading) pick(AVATAR,new String[]{"image/*"},false);
-        else activity.toast("Tunggu pemilihan berkas selesai.");
+        else activity.toast("Wait for the current file selection to finish.");
     }
     // Store only a reduced copy. The dashboard can read these through its
     // private, local origin. The photo picker grant need not persist.
@@ -94,7 +94,7 @@ final class Documents {
         return name;
     }
     void choose(boolean skill) {
-        if (request!=0 || reading) {activity.toast("Tunggu pemilihan berkas selesai.");return;}
+        if (request!=0 || reading) {activity.toast("Wait for the current file selection to finish.");return;}
         pick(skill?SKILL:BROADCAST,new String[0],!skill);
     }
     private void pick(int code,String[] types,boolean many){
@@ -107,7 +107,7 @@ final class Documents {
         try {activity.startActivityForResult(i,code);}
         catch(ActivityNotFoundException | SecurityException ex){
             result(code,Activity.RESULT_CANCELED,null);
-            activity.toast("Pemilih berkas Android tidak tersedia.");
+            activity.toast("Android file picker is not available.");
         }
     }
     private void finishChat(Uri[] uris) {
@@ -148,9 +148,9 @@ final class Documents {
         final String requestId = fileRequest;
         if(code!=AVATAR) activity.event(Muse.json("kind","reading","skill",code==SKILL,"requestId",requestId));
         if(uris.isEmpty()||invalid){
-            if(code==AVATAR)activity.toast("Gambar tidak dapat dibaca.");
+            if(code==AVATAR)activity.toast("Image could not be read.");
             else activity.event(Muse.json("kind","fileError","requestId",requestId,"skill",code==SKILL,
-                "message","Berkas tidak dapat dibaca. Pilih lagi melalui pemilih Android."));
+                "message","File could not be read. Choose it again with the Android picker."));
             return;
         }
         reading=true;
@@ -172,7 +172,7 @@ final class Documents {
                 int total=0;
                 String skill="";
                 for(Uri u:uris){
-                    String name="berkas-"+(files.size()+1);
+                    String name="file-"+(files.size()+1);
                     try(Cursor c=resolver.query(u,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){
                         if(c!=null && c.moveToFirst() && c.getString(0)!=null)name=c.getString(0);
                     }
@@ -221,9 +221,9 @@ final class Documents {
                 activity.runOnUiThread(()->{
                     reading=false;
                     if(activity.isDestroyed() || (code==BROADCAST && !requestId.equals(fileRequest)))return;
-                    if(code==AVATAR){activity.toast("Gambar tidak dapat dibaca. Coba foto lain.");return;}
+                    if(code==AVATAR){activity.toast("Image could not be read. Try another photo.");return;}
                     activity.event(Muse.json("kind","fileError","requestId",requestId,"skill",code==SKILL,"message",code==SKILL?
-                        "Pilih .md atau .txt hingga 35.000 karakter.":reason+"Pilihan dibatalkan. Pilih hingga 10 gambar atau dokumen yang tidak kosong, nama berbeda, total 24 MB."));
+                        "Choose a .md or .txt file of up to 35,000 characters.":reason+"Selection cancelled. Choose up to 10 non-empty images or documents with different names, 24 MB total."));
                 });
             }
         });

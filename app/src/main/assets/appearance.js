@@ -83,31 +83,31 @@ function appearance(){
     <div class="hero">
       <canvas id="sky" aria-hidden="true"></canvas>
       <div class="date">${icon("CalendarDays",16)}<time></time></div><h1></h1>
-      <p>Pratinjau Hero · <b id="hourLabel"></b></p>
-      <div class="row"><button class="primary" id="applyLook">Terapkan</button>
-        ${btn("go","","Batal","white","settings")}</div>
+      <p>Hero preview · <b id="hourLabel"></b></p>
+      <div class="row"><button class="primary" id="applyLook">Apply</button>
+        ${btn("go","","Cancel","white","settings")}</div>
     </div>
     <article>
-      <label for="timeSlide">Simulasi waktu <output id="timeLabel"></output></label>
-      <input id="timeSlide" aria-label="Simulasi waktu" type="range" min="0" max="1439">
-      <label class="check"><input id="liveClock" type="checkbox"> Ikuti waktu perangkat</label>
+      <label for="timeSlide">Time simulation <output id="timeLabel"></output></label>
+      <input id="timeSlide" aria-label="Time simulation" type="range" min="0" max="1439">
+      <label class="check"><input id="liveClock" type="checkbox"> Follow device time</label>
       <small id="timeHint"></small>
-      <label for="scene">Tema Hero</label>
+      <label for="scene">Hero theme</label>
       <select id="scene">${scenes.map(([name],i)=>`<option value="${i}">${name}</option>`).join("")}</select>
-      <label for="motion">Animasi</label>
-      <select id="motion"><option value="eco">Hemat</option><option value="balanced">Seimbang</option><option value="full">Penuh</option></select>
+      <label for="motion">Animation</label>
+      <select id="motion"><option value="eco">Eco</option><option value="balanced">Balanced</option><option value="full">Full</option></select>
       <small id="motionHint"></small>
     </article>
     <article>
-      <label for="displayMode">Tampilan aplikasi</label>
-      <select id="displayMode"><option value="light">Terang</option><option value="dark">Gelap</option><option value="system">Ikuti sistem</option></select>
-      <label class="check"><input id="matchHero" type="checkbox"> Ikuti warna Hero</label>
-      <h3>Warna utama</h3>
+      <label for="displayMode">App appearance</label>
+      <select id="displayMode"><option value="light">Light</option><option value="dark">Dark</option><option value="system">Follow system</option></select>
+      <label class="check"><input id="matchHero" type="checkbox"> Follow Hero color</label>
+      <h3>Primary color</h3>
       <div class="swatches">${Object.entries(swatches).map(([name,value])=>`<button type="button" title="${name}" aria-label="${name}" data-color="${value}"></button>`).join("")}</div>
-      <label for="hexColor">Warna kustom</label>
-      <div class="colorPair"><input id="colorPicker" aria-label="Pilih warna" type="color"><input id="hexColor" maxlength="7" placeholder="#7047EB" autocomplete="off" spellcheck="false"></div>
+      <label for="hexColor">Custom color</label>
+      <div class="colorPair"><input id="colorPicker" aria-label="Choose a color" type="color"><input id="hexColor" maxlength="7" placeholder="#7047EB" autocomplete="off" spellcheck="false"></div>
       <small role="alert" id="colorHint"></small>
-      <div class="lookActions"><button id="resetLook" class="soft">Atur ulang</button><button id="saveLook" class="primary">Terapkan</button></div>
+      <div class="lookActions"><button id="resetLook" class="soft">Reset</button><button id="saveLook" class="primary">Apply</button></div>
     </article>
   </section>`;
 }
@@ -119,12 +119,12 @@ function bindAppearance(){
   $("#timeSlide").value=sampleMinute;
   $("#liveClock").checked=v.minute===null;
   function refresh(){
-    const label=[Math.floor(sampleMinute/60),sampleMinute%60].map(n=>String(n).padStart(2,"0")).join(".");
+    const label=[Math.floor(sampleMinute/60),sampleMinute%60].map(n=>String(n).padStart(2,"0")).join(":");
     $("#hourLabel").textContent=$("#timeLabel").textContent=label;
-    $("#timeHint").textContent=v.minute===null?"Simulasi hanya untuk pratinjau.":"Hero akan tetap pada jam ini.";
+    $("#timeHint").textContent=v.minute===null?"Simulation is for preview only.":"The Hero will stay at this time.";
     $("#motionHint").textContent=matchMedia("(prefers-reduced-motion: reduce)").matches?
-      "Gerakan dikurangi mengikuti perangkat.":
-      {eco:"Pembaruan tanpa animasi.",balanced:"Transisi lembut dan bintang berkelip.",full:"Transisi, awan dan efek khas tema."}[v.motion];
+      "Reduced motion is on, following your device.":
+      {eco:"Updates without animation.",balanced:"Smooth transitions and twinkling stars.",full:"Transitions, clouds, and theme-specific effects."}[v.motion];
     $("#matchHero").checked=v.match;
     const c=v.match?scenes[v.scene][1]:v.color;
     for(const b of document.querySelectorAll("[data-color]")){
@@ -135,7 +135,7 @@ function bindAppearance(){
     }
     $("#colorPicker").value=c;
     if(document.activeElement!==$("#hexColor")) $("#hexColor").value=c;
-    $("#colorHint").textContent=v.match?"Warna mengikuti "+scenes[v.scene][0]+".":"Pilih warna atau masukkan kode HEX.";
+    $("#colorHint").textContent=v.match?"Color follows "+scenes[v.scene][0]+".":"Choose a color or enter a HEX code.";
     $("#saveLook").disabled=$("#applyLook").disabled=false;
     window.syncLook();
     paintSky();
@@ -157,7 +157,7 @@ function bindAppearance(){
   function custom(c){
     if(!c.startsWith("#")) c="#"+c;
     if(!validHex(c)){
-      $("#colorHint").textContent="Gunakan enam digit HEX, misalnya #7047EB.";
+      $("#colorHint").textContent="Use six HEX digits, for example #7047EB.";
       $("#saveLook").disabled=$("#applyLook").disabled=true;
       return;
     }
@@ -172,8 +172,8 @@ function bindAppearance(){
   $("#saveLook").onclick=$("#applyLook").onclick=()=>{
     const old={look:state.look,dark:state.dark};
     state.look=cleanLook(v);state.dark=v.system?systemDark():draftDark;
-    if(!save()){Object.assign(state,old);notice("Tampilan belum tersimpan.");return;}
-    go("home");notice("Tampilan diterapkan");
+    if(!save()){Object.assign(state,old);notice("Appearance was not saved.");return;}
+    go("home");notice("Appearance applied");
   };
   refresh();
 }

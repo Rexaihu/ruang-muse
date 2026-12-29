@@ -131,7 +131,7 @@ final class NavigationPolicy {
     }
 
     static String safeMethodLabel(String method) {
-        if (method == null) return "tidak diketahui";
+        if (method == null) return "unknown";
         String trimmed = method.trim().toUpperCase(Locale.ROOT);
         StringBuilder out = new StringBuilder(Math.min(trimmed.length(), 16));
         for (int i = 0; i < trimmed.length() && out.length() < 16; i++) {
@@ -140,7 +140,7 @@ final class NavigationPolicy {
                 out.append(c);
             }
         }
-        return out.length() == 0 ? "tidak diketahui" : out.toString();
+        return out.length() == 0 ? "unknown" : out.toString();
     }
 
     /**
@@ -202,34 +202,34 @@ final class NavigationPolicy {
     }
 
     static String externalNavigationMessage(String accountName, String destination, String method) {
-        String name = (accountName == null || accountName.trim().isEmpty()) ? "Akun" : accountName;
+        String name = (accountName == null || accountName.trim().isEmpty()) ? "Account" : accountName;
         RequestMethodKind methodKind = classifyMethod(method);
         if (methodKind == RequestMethodKind.NON_GET) {
-            return name + " ingin mengirim formulir (" + safeMethodLabel(method) + ") ke " + destination
-                + " dalam sesi akun ini. Jika dibuka, hanya alamat tujuan yang dimuat dengan GET tanpa mengirim data formulir.";
+            return name + " wants to submit a form (" + safeMethodLabel(method) + ") to " + destination
+                + " in this account session. If opened, only the destination address is loaded with GET, without sending any form data.";
         }
         if (methodKind == RequestMethodKind.UNKNOWN) {
-            return name + " ingin membuka " + destination
-                + " dalam sesi akun ini (metode permintaan tidak diketahui; mungkin formulir POST). "
-                + "Jika dibuka, hanya alamat tujuan yang dimuat dengan GET tanpa mengirim data formulir.";
+            return name + " wants to open " + destination
+                + " in this account session (request method unknown; possibly a POST form). "
+                + "If opened, only the destination address is loaded with GET, without sending any form data.";
         }
-        return name + " ingin membuka " + destination + " dalam sesi akun ini.";
+        return name + " wants to open " + destination + " in this account session.";
     }
 
     static String trustedNewWindowMessage(String accountName, String destination, String method) {
-        String name = (accountName == null || accountName.trim().isEmpty()) ? "Akun" : accountName;
+        String name = (accountName == null || accountName.trim().isEmpty()) ? "Account" : accountName;
         RequestMethodKind methodKind = classifyMethod(method);
         if (methodKind == RequestMethodKind.NON_GET) {
-            return name + " ingin mengirim formulir (" + safeMethodLabel(method) + ") ke " + destination
-                + " di jendela baru. Jika dibuka, hanya alamat tujuan yang dimuat dengan GET tanpa mengirim data formulir.";
+            return name + " wants to submit a form (" + safeMethodLabel(method) + ") to " + destination
+                + " in a new window. If opened, only the destination address is loaded with GET, without sending any form data.";
         }
         if (methodKind == RequestMethodKind.UNKNOWN) {
-            return name + " ingin membuka " + destination
-                + " di jendela baru (metode permintaan tidak diketahui; mungkin formulir POST). "
-                + "Jika dibuka, hanya alamat tujuan yang dimuat dengan GET tanpa mengirim data formulir.";
+            return name + " wants to open " + destination
+                + " in a new window (request method unknown; possibly a POST form). "
+                + "If opened, only the destination address is loaded with GET, without sending any form data.";
         }
-        return name + " ingin membuka " + destination
-            + " di jendela baru dalam sesi ini (dimuat dengan GET tanpa mengirim data formulir).";
+        return name + " wants to open " + destination
+            + " in a new window in this session (loaded with GET, without sending any form data).";
     }
 
     static String canonicalUrl(String scheme, String authority,
@@ -262,7 +262,7 @@ final class NavigationPolicy {
         }
         return scheme != null && !scheme.isEmpty()
             ? scheme.toLowerCase(Locale.ROOT) + ":"
-            : "tautan tidak valid";
+            : "invalid link";
     }
 
     static String destinationLabel(String scheme, String host, int port,

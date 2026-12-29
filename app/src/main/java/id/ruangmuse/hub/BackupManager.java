@@ -61,7 +61,7 @@ final class BackupManager {
     void startExport(JSONObject rawPayload, String password, JSONObject exportMeta, String appVersion) {
         if (busy || activeRequest != 0) {
             activity.event(Muse.json("kind", "backupExported", "ok", false,
-                "message", "Tunggu proses backup sebelumnya selesai."));
+                "message", "Wait for the previous backup process to finish."));
             return;
         }
         final String pwd = password == null ? "" : password;
@@ -128,7 +128,7 @@ final class BackupManager {
                 if (outputBytes.length > BackupPolicy.MAX_BACKUP_BYTES) {
                     Arrays.fill(outputBytes, (byte) 0);
                     throw new BackupPolicy.ValidationException(
-                        "Ukuran berkas backup melebihi batas 5 MB. Kurangi jumlah Skill besar atau avatar kustom."
+                        "Backup file exceeds the 5 MB limit. Reduce the number of large Skills or custom avatars."
                     );
                 }
 
@@ -150,7 +150,7 @@ final class BackupManager {
                 final String msg = (ex instanceof BackupPolicy.ValidationException
                     || ex instanceof IllegalArgumentException)
                     ? ex.getMessage()
-                    : "Gagal menyiapkan berkas backup.";
+                    : "Failed to prepare the backup file.";
                 activity.runOnUiThread(() -> {
                     busy = false;
                     exportStaging.clear();
@@ -176,14 +176,14 @@ final class BackupManager {
             activeRequest = 0;
             exportStaging.clear();
             activity.event(Muse.json("kind", "backupExported", "ok", false,
-                "message", "Pemilih berkas Android tidak tersedia."));
+                "message", "Android file picker is not available."));
         }
     }
 
     void startImport() {
         if (busy || activeRequest != 0) {
             activity.event(Muse.json("kind", "backupError",
-                "message", "Tunggu proses backup sebelumnya selesai."));
+                "message", "Wait for the previous backup process to finish."));
             return;
         }
         clearImportStaging();
@@ -200,7 +200,7 @@ final class BackupManager {
         } catch (ActivityNotFoundException | SecurityException ex) {
             activeRequest = 0;
             activity.event(Muse.json("kind", "backupError",
-                "message", "Pemilih berkas Android tidak tersedia."));
+                "message", "Android file picker is not available."));
         }
     }
 
@@ -215,14 +215,14 @@ final class BackupManager {
             if (status != Activity.RESULT_OK || data == null || data.getData() == null || staged == null) {
                 if (staged != null) staged.wipe();
                 activity.event(Muse.json("kind", "backupExported", "ok", false, "cancelled", true,
-                    "message", "Ekspor backup dibatalkan."));
+                    "message", "Backup export cancelled."));
                 return true;
             }
             Uri uri = data.getData();
             if (!"content".equals(uri.getScheme())) {
                 staged.wipe();
                 activity.event(Muse.json("kind", "backupExported", "ok", false,
-                    "message", "Lokasi tujuan berkas tidak valid."));
+                    "message", "Invalid destination file location."));
                 return true;
             }
             busy = true;
@@ -234,8 +234,8 @@ final class BackupManager {
                     );
                     // Report success ONLY after stream has been flushed and closed.
                     final String msg = (staged.encrypted
-                        ? "Backup terenkripsi berhasil disimpan. Sesi login tidak ikut disimpan."
-                        : "Backup tanpa enkripsi berhasil disimpan. Simpan berkas di tempat aman.")
+                        ? "Encrypted backup saved. Login sessions are not included."
+                        : "Unencrypted backup saved. Keep the file somewhere safe.")
                         + staged.warningNote;
                     activity.runOnUiThread(() -> {
                         busy = false;
@@ -247,7 +247,7 @@ final class BackupManager {
                     activity.runOnUiThread(() -> {
                         busy = false;
                         activity.event(Muse.json("kind", "backupExported", "ok", false,
-                            "message", "Gagal menulis berkas backup ke penyimpanan."));
+                            "message", "Failed to write the backup file to storage."));
                     });
                 }
             });
@@ -261,7 +261,7 @@ final class BackupManager {
         Uri uri = data.getData();
         if (!"content".equals(uri.getScheme())) {
             activity.event(Muse.json("kind", "backupError",
-                "message", "Berkas harus dipilih lewat pemilih berkas Android."));
+                "message", "The file must be chosen with the Android file picker."));
             return true;
         }
         busy = true;
@@ -320,7 +320,7 @@ final class BackupManager {
                     busy = false;
                     clearImportStaging();
                     activity.event(Muse.json("kind", "backupError",
-                        "message", "Berkas backup tidak valid atau gagal dibaca."));
+                        "message", "Backup file is invalid or could not be read."));
                 });
             }
         });
@@ -330,7 +330,7 @@ final class BackupManager {
     void decrypt(String importId, String password) {
         if (busy || importId == null || !importId.equals(pendingImportId) || pendingEncrypted == null) {
             activity.event(Muse.json("kind", "backupError",
-                "message", "Sesi impor backup tidak ditemukan. Pilih berkas lagi."));
+                "message", "Backup import session not found. Choose the file again."));
             return;
         }
         char[] check = password == null ? new char[0] : password.toCharArray();
@@ -369,7 +369,7 @@ final class BackupManager {
                     busy = false;
                     if (activity.isDestroyed() || !importId.equals(pendingImportId)) return;
                     activity.event(Muse.json("kind", "backupPasswordError", "importId", importId,
-                        "message", "Kata sandi salah atau berkas backup rusak."));
+                        "message", "Wrong password or corrupted backup file."));
                 });
             } catch (BackupPolicy.ValidationException ex) {
                 activity.runOnUiThread(() -> {
@@ -382,7 +382,7 @@ final class BackupManager {
                     busy = false;
                     clearImportStaging();
                     activity.event(Muse.json("kind", "backupError",
-                        "message", "Isi backup terenkripsi tidak valid."));
+                        "message", "Invalid encrypted backup contents."));
                 });
             } finally {
                 Arrays.fill(check, '\0');
@@ -394,34 +394,34 @@ final class BackupManager {
     void commit(String importId, String mode) {
         if (busy || importId == null || !importId.equals(pendingImportId) || pendingPayload == null) {
             activity.event(Muse.json("kind", "backupError",
-                "message", "Data pratinjau backup tidak lagi tersedia. Pilih berkas lagi."));
+                "message", "Backup preview data is no longer available. Choose the file again."));
             return;
         }
         if (!"merge".equals(mode) && !"replace".equals(mode)) {
-            activity.event(Muse.json("kind", "backupError", "message", "Mode pemulihan tidak valid."));
+            activity.event(Muse.json("kind", "backupError", "message", "Invalid restore mode."));
             return;
         }
         if ("replace".equals(mode)) {
             if (!activity.canShowModalDialog()) {
                 activity.event(Muse.json("kind", "backupError",
-                    "message", "Selesaikan dialog yang sedang terbuka sebelum mengganti semua data."));
+                    "message", "Close the open dialog before replacing all data."));
                 return;
             }
             final BackupPolicy.BackupPayload previewPayload = pendingPayload;
             final boolean[] confirmed = {false};
-            String msg = "Konfirmasi penggantian profil, pengaturan dan Skill dari backup ("
-                + previewPayload.accounts.size() + " akun, " + previewPayload.skills.size() + " Skill)?\n\n"
-                + "Riwayat akan dihapus. Stok Konten tetap tersimpan. "
-                + "Sesi login lama akan ditutup, kamu perlu login ulang di tiap akun Muse, dan semua aturan Auto Approve dipastikan mati.";
+            String msg = "Confirm replacing profiles, settings and Skills from the backup ("
+                + previewPayload.accounts.size() + " accounts, " + previewPayload.skills.size() + " Skills)?\n\n"
+                + "History will be deleted. Content Stock will be kept. "
+                + "Existing login sessions will be closed, you will need to log in again to each Muse account, and all Auto Approve rules will be forced off.";
             AlertDialog prompt = new AlertDialog.Builder(activity)
-                .setTitle("Ganti profil dan pengaturan?")
+                .setTitle("Replace profiles and settings?")
                 .setMessage(msg)
-                .setNegativeButton("Batal", (d, w) -> {
+                .setNegativeButton("Cancel", (d, w) -> {
                     clearImportStaging();
                     activity.event(Muse.json("kind", "backupError",
-                        "message", "Pemulihan mode ganti dibatalkan."));
+                        "message", "Replace-mode restore cancelled."));
                 })
-                .setPositiveButton("Ya, Ganti Semua", (d, w) -> {
+                .setPositiveButton("Yes, Replace All", (d, w) -> {
                     confirmed[0] = true;
                     executeCommit(importId, "replace");
                 })
@@ -430,7 +430,7 @@ final class BackupManager {
                 if (!confirmed[0] && importId.equals(pendingImportId)) {
                     clearImportStaging();
                     activity.event(Muse.json("kind", "backupError",
-                        "message", "Pemulihan mode ganti dibatalkan."));
+                        "message", "Replace-mode restore cancelled."));
                 }
             });
             return;
@@ -441,7 +441,7 @@ final class BackupManager {
     private void executeCommit(String importId, String mode) {
         if (busy || importId == null || !importId.equals(pendingImportId) || pendingPayload == null) {
             activity.event(Muse.json("kind", "backupError",
-                "message", "Data pratinjau backup tidak lagi tersedia. Pilih berkas lagi."));
+                "message", "Backup preview data is no longer available. Choose the file again."));
             return;
         }
         final BackupPolicy.BackupPayload payload = pendingPayload;
@@ -487,7 +487,7 @@ final class BackupManager {
                 activity.runOnUiThread(() -> {
                     busy = false;
                     activity.event(Muse.json("kind", "backupError",
-                        "message", "Gagal menyiapkan avatar backup."));
+                        "message", "Failed to prepare backup avatars."));
                 });
             }
         });
@@ -514,7 +514,7 @@ final class BackupManager {
 
     private byte[] readBounded(Uri uri, int maxBytes) throws IOException, BackupPolicy.ValidationException {
         try (InputStream in = activity.getContentResolver().openInputStream(uri)) {
-            if (in == null) throw new IOException("Tidak dapat membuka berkas.");
+            if (in == null) throw new IOException("Could not open the file.");
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] buf = new byte[16384];
             int total = 0;
@@ -522,12 +522,12 @@ final class BackupManager {
             while ((n = in.read(buf)) != -1) {
                 total += n;
                 if (total > maxBytes) {
-                    throw new BackupPolicy.ValidationException("Ukuran berkas backup melebihi batas 5 MB.");
+                    throw new BackupPolicy.ValidationException("Backup file exceeds the 5 MB limit.");
                 }
                 out.write(buf, 0, n);
             }
             if (total == 0) {
-                throw new BackupPolicy.ValidationException("Berkas backup kosong.");
+                throw new BackupPolicy.ValidationException("Backup file is empty.");
             }
             return out.toByteArray();
         }

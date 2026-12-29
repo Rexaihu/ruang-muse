@@ -19,8 +19,8 @@ function permissionRows(a) {
   return list.map((r,i) => `<div class="permission-detail">
     <p dir="auto">${escapeText(r.text)}</p>
     ${r.ticket ? `<button class="soft" data-act="reviewPermission" data-id="${a.id}-${i}"
-      data-owner="${a.id}" data-ticket="${r.ticket}">${icon("ShieldCheck")}Tinjau izin</button>`
-      : "<small>Periksa langsung di ruang Muse.</small>"}
+      data-owner="${a.id}" data-ticket="${r.ticket}">${icon("ShieldCheck")}Review permission</button>`
+      : "<small>Check directly in the Muse room.</small>"}
     </div>`).join("");
 }
 // Row order is presentation only. Bind the review to one profile and one
@@ -38,7 +38,7 @@ function checkOpenPermission() {
   permissionReview = null;
   if (dialog.open && dialog.querySelector("[data-act=allowOne]")) {
     dialog.close();
-    notice("Permintaan berubah. Tinjau kembali sebelum memutuskan.");
+    notice("The request changed. Review it again before deciding.");
   }
 }
 dialog.addEventListener("close", () => {
@@ -49,16 +49,16 @@ dialog.addEventListener("close", () => {
 });
 function decisionHistory(){
   const rows=work.events.filter(e=>["allowed","denied"].includes(e.status)).slice(0,50);
-  return `<article class="workbox"><h3>Riwayat keputusan</h3>
-    <small>50 pilihan terakhir dari pusat ini. Periksa hasil akhir di Muse.</small>
-    ${rows.map(e=>`<p>Profil #${findByKey(e.key)?.id ?? "—"} · <bdi>${escapeText(findByKey(e.key)?.name||"")}</bdi> · ${labels[e.status]}<br><small>${new Date(e.time).toLocaleString("id-ID")}</small></p>`).join("")||"<p>Belum ada keputusan.</p>"}</article>`;
+  return `<article class="workbox"><h3>Decision history</h3>
+    <small>The last 50 choices from this center. Check the final result in Muse.</small>
+    ${rows.map(e=>`<p>Profile #${findByKey(e.key)?.id ?? "—"} · <bdi>${escapeText(findByKey(e.key)?.name||"")}</bdi> · ${labels[e.status]}<br><small>${new Date(e.time).toLocaleString("en-US")}</small></p>`).join("")||"<p>No decisions yet.</p>"}</article>`;
 }
 function activityAction(act,id,el){
   switch(act){
     case "keep":{
       const a=account(id);
       if(!a.keep && state.accounts.filter(x=>x.keep).length>=4){
-        notice("Maksimal empat akun dijaga agar penggunaan RAM tetap terbatas.");break;
+        notice("A maximum of four accounts can be kept active to limit RAM use.");break;
       }
       const old=a.keep;
       a.keep=!old;
@@ -66,7 +66,7 @@ function activityAction(act,id,el){
       native({mode:"keepChanged",key:a.key});
       if (!a.keep) startQueue.delete(a.key);
       if (a.keep && !a.active) command("wake",[a]);
-      notice(a.keep?"Dijaga saat aplikasi aktif. Tidur manual tetap tersedia.":"Penjagaan dinonaktifkan.");
+      notice(a.keep?"Kept active while the app is active. Manual sleep is still available.":"Keep active turned off.");
       render(); break;
     }
     case "reviewPermission": {
@@ -76,16 +76,16 @@ function activityAction(act,id,el){
       const review = item && { ...item, owner:a.id, key:a.key };
       if (!ticket || !currentPermission(review)) {
         render();
-        notice("Tinjau ulang di ruang Muse.");
+        notice("Review it again in the Muse room.");
         return true;
       }
       permissionReview = review;
-      showDialog("Tinjau izin", `<div class="profile-number">Profil #${a.id}</div>
+      showDialog("Review permission", `<div class="profile-number">Profile #${a.id}</div>
         ${identity(a,40)}
         <div class="review" dir="auto">${escapeText(review.text)}</div>
-        <p>${review.label ? "Tombol di Muse “" + escapeText(review.label) + "”. " : ""}Cakupan dan durasi izin mengikuti Muse. Jika ragu, periksa langsung di ruang.</p>
-        ${btn("room","MessageSquare","Buka ruang","border",a.id)}
-        <div class="row confirm">${btn("denyOne","","Tolak","border",ticket)}${btn("allowOne","","Setujui","primary",ticket)}</div>`);
+        <p>${review.label ? "Button in Muse: “" + escapeText(review.label) + "”. " : ""}The scope and duration of the permission follow Muse. If unsure, check directly in the room.</p>
+        ${btn("room","MessageSquare","Open room","border",a.id)}
+        <div class="row confirm">${btn("denyOne","","Deny","border",ticket)}${btn("allowOne","","Approve","primary",ticket)}</div>`);
       break;
     }
     case "denyOne":
@@ -93,7 +93,7 @@ function activityAction(act,id,el){
       const review = permissionReview;
       permissionReview = null;
       if (review?.ticket !== id || !currentPermission(review)) {
-        notice("Permintaan berubah. Periksa ulang.");
+        notice("The request changed. Check again.");
         render();
         break;
       }
@@ -130,16 +130,16 @@ function taskStats(accounts,dates){
   const active=accounts.filter(a=>a.active);
   const checking=active.filter(a=>!roomStatus.has(a.key)).length;
   const busy=active.filter(a=>roomStatus.has(a.key) && protectedTask(a)).length;
-  const duration=(ms,n)=>n?Math.round(ms/n/1000)+" dtk":"—";
+  const duration=(ms,n)=>n?Math.round(ms/n/1000)+"s":"—";
   const today=totals[6];
-  return `<article class="workbox chart"><h3>Aktivitas tugas</h3>
-    <p>${active.length} aktif · ${busy} sibuk / menunggu · ${checking} diperiksa · ${active.length-busy-checking} tanpa tugas aktif · ${accounts.length-active.length} tidur</p>
-    <p><b>Hari ini</b> · ${today.done} selesai · ${today.failed} gagal · rata-rata ${duration(today.ms,today.timed)}</p>
-    <p><b>7 hari</b> · ${sum("done")} selesai · ${sum("failed")} gagal · rata-rata ${duration(sum("ms"),sum("timed"))}</p>
+  return `<article class="workbox chart"><h3>Task activity</h3>
+    <p>${active.length} active · ${busy} busy / waiting · ${checking} being checked · ${active.length-busy-checking} with no active task · ${accounts.length-active.length} asleep</p>
+    <p><b>Today</b> · ${today.done} completed · ${today.failed} failed · average ${duration(today.ms,today.timed)}</p>
+    <p><b>7 days</b> · ${sum("done")} completed · ${sum("failed")} failed · average ${duration(sum("ms"),sum("timed"))}</p>
     <div class="bars">${totals.map((d,i)=>`<div><b>${d.done+d.failed}</b>
     <svg width="20" height="72" viewBox="0 0 20 72"><rect width="20" height="72" rx="5" fill="var(--soft)"/>
     <rect width="20" y="${72-72*d.done/max}" height="${72*d.done/max}" fill="#138f77"/>
     <rect width="20" y="${72-72*(d.done+d.failed)/max}" height="${72*d.failed/max}" fill="#df694d"/></svg>
-    <small>${dates[i].toLocaleDateString("id-ID",{weekday:"short"})}</small></div>`).join("")}</div>
-    <small>Hijau selesai · Jingga gagal. Berdasarkan 3.000 peristiwa terakhir. Durasi dihitung hingga hasil terdeteksi bila waktu mulai tersedia.</small></article>`;
+    <small>${dates[i].toLocaleDateString("en-US",{weekday:"short"})}</small></div>`).join("")}</div>
+    <small>Green: completed · Orange: failed. Based on the last 3,000 events. Duration is measured until the result is detected when a start time is available.</small></article>`;
 }

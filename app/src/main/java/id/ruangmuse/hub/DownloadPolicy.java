@@ -31,7 +31,7 @@ final class DownloadPolicy {
     static final int MAX_DIALOGS_PER_MINUTE = 5;
     private static final int MAX_DATA_URL_HEADER_CHARS = 256;
 
-    private static final String DEFAULT_BASENAME = "unduhan";
+    private static final String DEFAULT_BASENAME = "download";
     private static final Pattern SAFE_EXT = Pattern.compile("^[a-zA-Z0-9]{1,10}$");
     private static final Set<String> RESERVED_NAMES = Set.of(
         "CON", "PRN", "AUX", "NUL",
@@ -92,7 +92,7 @@ final class DownloadPolicy {
     }
 
     static void requirePublished(int updatedRows) throws IOException {
-        if (updatedRows != 1) throw new IOException("MediaStore gagal menerbitkan berkas.");
+        if (updatedRows != 1) throw new IOException("MediaStore failed to publish the file.");
     }
 
     enum SchemeKind {
@@ -277,7 +277,7 @@ final class DownloadPolicy {
             return new RedirectDecision(
                 RedirectAction.REJECT_UNSAFE,
                 null,
-                "Pengalihan unduhan ke alamat tidak aman ditolak."
+                "Download redirect to an unsafe address rejected."
             );
         }
         SchemeKind initialKind = classifyScheme(initialUrl);
@@ -288,7 +288,7 @@ final class DownloadPolicy {
             return new RedirectDecision(
                 RedirectAction.REJECT_DOWNGRADE,
                 null,
-                "Unduhan dibatalkan: server mengalihkan dari HTTPS ke HTTP tidak aman."
+                "Download cancelled: the server redirected from HTTPS to insecure HTTP."
             );
         }
         if (shouldSendCookie(initialUrl, resolved, cookieStillAllowed)) {
@@ -298,10 +298,10 @@ final class DownloadPolicy {
     }
 
     static String schemeLabel(String url) {
-        if (url == null) return "tidak valid";
+        if (url == null) return "invalid";
         String trimmed = url.trim();
         int colon = trimmed.indexOf(':');
-        if (colon <= 0) return "tidak valid";
+        if (colon <= 0) return "invalid";
         String raw = trimmed.substring(0, Math.min(colon, 24)).toLowerCase(Locale.ROOT);
         StringBuilder out = new StringBuilder(raw.length());
         for (int i = 0; i < raw.length(); i++) {
@@ -310,7 +310,7 @@ final class DownloadPolicy {
                 out.append(c);
             }
         }
-        return out.length() == 0 ? "tidak valid" : out.toString();
+        return out.length() == 0 ? "invalid" : out.toString();
     }
 
     static boolean isValidHttpLikeUrl(String url) {
@@ -705,7 +705,7 @@ final class DownloadPolicy {
      */
     static DataUrlPreflight preflightDataUrl(String url, int maxBytes) {
         if (url == null || !url.regionMatches(true, 0, "data:", 0, 5)) {
-            throw new IllegalArgumentException("Format tautan data: tidak valid.");
+            throw new IllegalArgumentException("Invalid data: link format.");
         }
         int searchEnd = Math.min(url.length(), 5 + MAX_DATA_URL_HEADER_CHARS);
         int comma = -1;
@@ -716,11 +716,11 @@ final class DownloadPolicy {
             }
         }
         if (comma < 0) {
-            throw new IllegalArgumentException("Header tautan data: tidak valid atau terlalu panjang.");
+            throw new IllegalArgumentException("Data: link header is invalid or too long.");
         }
         int payloadLen = url.length() - (comma + 1);
         if (payloadLen <= 0) {
-            throw new IllegalArgumentException("Berkas data: kosong.");
+            throw new IllegalArgumentException("Data: file is empty.");
         }
         String meta = url.substring(5, comma).trim();
         boolean isBase64 = false;
@@ -737,7 +737,7 @@ final class DownloadPolicy {
         }
         long maxRawLen = isBase64 ? ((long) maxBytes * 2L) + 64L : ((long) maxBytes * 3L) + 64L;
         if (payloadLen > maxRawLen) {
-            throw new IllegalArgumentException("Ukuran berkas melebihi batas.");
+            throw new IllegalArgumentException("File size exceeds the limit.");
         }
         return new DataUrlPreflight(mime, isBase64, comma + 1);
     }
@@ -753,17 +753,17 @@ final class DownloadPolicy {
                 char c = payload.charAt(i);
                 if (c == ' ' || c == '\t' || c == '\r' || c == '\n') continue;
                 if (compact.length() >= maxChars) {
-                    throw new IllegalArgumentException("Ukuran berkas melebihi batas.");
+                    throw new IllegalArgumentException("File size exceeds the limit.");
                 }
                 compact.append(c);
             }
             if (compact.length() == 0) {
-                throw new IllegalArgumentException("Berkas data: kosong.");
+                throw new IllegalArgumentException("Data: file is empty.");
             }
             try {
                 decoded = Base64.getDecoder().decode(compact.toString());
             } catch (IllegalArgumentException ex) {
-                throw new IllegalArgumentException("Isi base64 pada tautan data: tidak valid.");
+                throw new IllegalArgumentException("Invalid base64 content in the data: link.");
             }
         } else {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -783,16 +783,16 @@ final class DownloadPolicy {
                     out.write(utf8, 0, utf8.length);
                 }
                 if (out.size() > maxBytes) {
-                    throw new IllegalArgumentException("Ukuran berkas melebihi batas.");
+                    throw new IllegalArgumentException("File size exceeds the limit.");
                 }
             }
             decoded = out.toByteArray();
         }
         if (decoded.length == 0) {
-            throw new IllegalArgumentException("Berkas data: kosong.");
+            throw new IllegalArgumentException("Data: file is empty.");
         }
         if (decoded.length > maxBytes) {
-            throw new IllegalArgumentException("Ukuran berkas melebihi batas.");
+            throw new IllegalArgumentException("File size exceeds the limit.");
         }
         return new DataUrl(pre.mimeType, decoded);
     }

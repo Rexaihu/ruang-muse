@@ -76,12 +76,12 @@ final class BackupExportStaging {
      */
     static void writeCloseAndWipe(OutputOpener opener, byte[] bytes) throws IOException {
         if (bytes == null || bytes.length == 0) {
-            throw new IOException("Data backup kosong.");
+            throw new IOException("Backup data is empty.");
         }
         try {
             try (OutputStream out = opener.open()) {
                 if (out == null) {
-                    throw new IOException("Tidak dapat menulis ke lokasi terpilih.");
+                    throw new IOException("Could not write to the selected location.");
                 }
                 out.write(bytes);
                 out.flush();

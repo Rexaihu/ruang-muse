@@ -194,11 +194,11 @@ final class Downloads {
         DownloadPolicy.SchemeKind kind = DownloadPolicy.classifyScheme(url);
         if (kind == DownloadPolicy.SchemeKind.UNSUPPORTED) {
             String scheme = DownloadPolicy.schemeLabel(url);
-            activity.toast("Unduhan tidak didukung untuk skema " + scheme + ".");
+            activity.toast("Downloads are not supported for scheme " + scheme + ".");
             return;
         }
         if (!activity.canShowModalDialog()) {
-            activity.toast("Selesaikan dialog yang terbuka sebelum mengunduh.");
+            activity.toast("Close the open dialog before downloading.");
             return;
         }
 
@@ -208,11 +208,11 @@ final class Downloads {
             if (now - lastLimitToastMs >= LIMIT_TOAST_INTERVAL_MS) {
                 lastLimitToastMs = now;
                 if (gate.status == DownloadPolicy.DialogRateLimiter.Status.COOLDOWN) {
-                    activity.toast("Unduhan dibatasi sementara (" + gate.retryAfterSeconds
-                        + " dtk) setelah pembatalan.");
+                    activity.toast("Downloads are temporarily limited (" + gate.retryAfterSeconds
+                        + "s) after cancellation.");
                 } else {
-                    activity.toast("Terlalu banyak permintaan unduhan. Tunggu "
-                        + gate.retryAfterSeconds + " detik.");
+                    activity.toast("Too many download requests. Wait "
+                        + gate.retryAfterSeconds + " seconds.");
                 }
             }
             return;
@@ -235,23 +235,23 @@ final class Downloads {
         if (req == null) return true;
         if (closed || status != Activity.RESULT_OK || data == null || data.getData() == null) {
             if (req.blobTransfer != null) req.blobTransfer.cancel(null);
-            activity.toast("Penyimpanan unduhan dibatalkan.");
+            activity.toast("Download saving cancelled.");
             return true;
         }
         Uri safUri = data.getData();
         if (!"content".equals(safUri.getScheme())) {
             if (req.blobTransfer != null) req.blobTransfer.cancel(null);
-            activity.toast("Lokasi tujuan berkas tidak valid.");
+            activity.toast("Invalid destination file location.");
             return true;
         }
         if ("http".equals(req.kind)) {
             startHttpDownload(req.sessionKey, req.url, req.cookie, req.userAgent,
                 req.filename, req.mimeType, safUri);
         } else if ("data".equals(req.kind)) {
-            activity.toast("Menyimpan " + req.filename + "\u2026");
+            activity.toast("Saving " + req.filename + "\u2026");
             io.execute(() -> writeBytesToDestination(req.filename, req.mimeType, req.dataBytes, safUri));
         } else if ("blob".equals(req.kind) && req.blobTransfer != null) {
-            activity.toast("Menyiapkan unduhan " + req.filename + "\u2026");
+            activity.toast("Preparing download " + req.filename + "\u2026");
             req.blobTransfer.beginTransfer(safUri);
         }
         return true;
@@ -260,7 +260,7 @@ final class Downloads {
     private void launchSaveDocument(PendingSafDownload req) {
         if (pendingSaf != null) {
             if (req.blobTransfer != null) req.blobTransfer.cancel(null);
-            activity.toast("Selesaikan pemilihan lokasi unduhan sebelumnya terlebih dahulu.");
+            activity.toast("Finish the previous download location selection first.");
             return;
         }
         String mime = (req.mimeType == null || req.mimeType.isEmpty())
@@ -276,8 +276,8 @@ final class Downloads {
             pendingSaf = null;
             if (req.blobTransfer != null) req.blobTransfer.cancel(null);
             activity.toast(
-                "Android 9 memerlukan Pemilih Berkas Android untuk menyimpan tanpa izin penyimpanan publik. "
-                    + "Buka tautan di browser eksternal sebagai alternatif."
+                "Android 9 requires the Android file picker to save without public storage permission. "
+                    + "Open the link in an external browser instead."
             );
         }
     }
@@ -294,7 +294,7 @@ final class Downloads {
 
     private String pageHostLabel(WebView view) {
         String pageUrl = view.getUrl();
-        if (pageUrl == null) return "halaman saat ini";
+        if (pageUrl == null) return "current page";
         Uri uri = Uri.parse(pageUrl);
         return NavigationPolicy.hostLabel(uri.getScheme(), uri.getHost(), uri.getPort(), uri.getUserInfo());
     }
@@ -307,21 +307,21 @@ final class Downloads {
 
     private static String destinationLine() {
         if (Build.VERSION.SDK_INT >= 29) {
-            return "folder Download perangkat";
+            return "the device Download folder";
         }
-        return "pilih lokasi simpan lewat Pemilih Berkas Android (Android 9 tanpa izin penyimpanan publik)";
+        return "choose a save location with the Android file picker (Android 9, no public storage permission)";
     }
 
     private static String positiveButtonLabel() {
-        return Build.VERSION.SDK_INT >= 29 ? "Unduh" : "Pilih lokasi & Unduh";
+        return Build.VERSION.SDK_INT >= 29 ? "Download" : "Choose location & Download";
     }
 
     private static void appendExecutableWarning(StringBuilder msg, String filename) {
         if (DownloadPolicy.isDangerousExecutableExtension(filename)) {
             String ext = DownloadPolicy.extractValidExtension(filename);
-            msg.append("\n\nPeringatan keamanan: berkas ini bertipe eksekutabel/paket aplikasi (.")
+            msg.append("\n\nSecurity warning: this file is an executable/app package (.")
                 .append(ext == null ? "bin" : ext.toLowerCase(Locale.ROOT))
-                .append("). Hanya unduh jika kamu benar-benar mempercayai sumbernya.");
+                .append("). Only download it if you really trust the source.");
         }
     }
 
@@ -329,7 +329,7 @@ final class Downloads {
                                      String contentDisposition, String mimeType,
                                      long contentLength, boolean isHttp) {
         if (contentLength > DownloadPolicy.MAX_HTTP_DOWNLOAD_BYTES) {
-            activity.toast("Unduhan dibatalkan: ukuran berkas melebihi batas 100 MB.");
+            activity.toast("Download cancelled: file size exceeds the 100 MB limit.");
             return;
         }
         Uri uri = Uri.parse(url);
@@ -338,23 +338,23 @@ final class Downloads {
         String cleanMime = DownloadPolicy.cleanMimeType(mimeType);
 
         StringBuilder msg = new StringBuilder();
-        msg.append("Nama berkas: ").append(filename).append('\n');
-        msg.append("Asal: ").append(host);
+        msg.append("File name: ").append(filename).append('\n');
+        msg.append("Source: ").append(host);
         if (contentLength > 0) {
-            msg.append("\nUkuran: ").append(formatBytes(contentLength));
+            msg.append("\nSize: ").append(formatBytes(contentLength));
         }
-        msg.append("\nTujuan: ").append(destinationLine());
-        msg.append("\nBatas ukuran: 100 MB");
+        msg.append("\nDestination: ").append(destinationLine());
+        msg.append("\nSize limit: 100 MB");
         if (isHttp) {
-            msg.append("\n\nPeringatan: tautan memakai HTTP tanpa enkripsi. Cookie sesi tidak akan dikirim.");
+            msg.append("\n\nWarning: this link uses unencrypted HTTP. Session cookies will not be sent.");
         }
         appendExecutableWarning(msg, filename);
 
         final boolean[] confirmed = {false};
         AlertDialog prompt = new AlertDialog.Builder(activity)
-            .setTitle("Unduh berkas?")
+            .setTitle("Download file?")
             .setMessage(msg.toString())
-            .setNegativeButton("Batal", null)
+            .setNegativeButton("Cancel", null)
             .setPositiveButton(positiveButtonLabel(), (d, w) -> {
                 confirmed[0] = true;
                 if (!activity.isSessionActiveAndVisible(key, view)) return;
@@ -391,7 +391,7 @@ final class Downloads {
             sessionKey, initialUrl, initialCookie, userAgent, filename, cleanMime, safUri
         );
         activeHttp.add(task);
-        activity.toast("Mengunduh " + filename + "\u2026");
+        activity.toast("Downloading " + filename + "\u2026");
         httpIo.execute(task);
     }
 
@@ -401,11 +401,11 @@ final class Downloads {
             // Fast O(1) length/header preflight on UI thread; never decode full payload on UI thread.
             DownloadPolicy.preflightDataUrl(url, DownloadPolicy.MAX_LOCAL_DOWNLOAD_BYTES);
         } catch (IllegalArgumentException ex) {
-            activity.toast("Unduhan data: gagal: " + ex.getMessage());
+            activity.toast("Data download failed: " + ex.getMessage());
             return;
         }
         if (!decodingData.compareAndSet(false, true)) {
-            activity.toast("Sedang menyiapkan unduhan data: sebelumnya\u2026");
+            activity.toast("Still preparing the previous data download\u2026");
             return;
         }
         final String host = pageHostLabel(view) + " (data:)";
@@ -430,14 +430,14 @@ final class Downloads {
                 main.post(() -> {
                     decodingData.set(false);
                     if (!closed && !activity.isDestroyed()) {
-                        activity.toast("Unduhan data: gagal: " + err);
+                        activity.toast("Data download failed: " + err);
                     }
                 });
             } catch (Exception ex) {
                 main.post(() -> {
                     decodingData.set(false);
                     if (!closed && !activity.isDestroyed()) {
-                        activity.toast("Unduhan data: gagal dibaca.");
+                        activity.toast("Data download could not be read.");
                     }
                 });
             }
@@ -447,22 +447,22 @@ final class Downloads {
     private void showDataConfirmDialog(String key, WebView view, String host, String filename,
                                        String effectiveMime, byte[] bytes) {
         StringBuilder msg = new StringBuilder();
-        msg.append("Nama berkas: ").append(filename).append('\n');
-        msg.append("Asal: ").append(host).append('\n');
-        msg.append("Ukuran: ").append(formatBytes(bytes.length)).append('\n');
-        msg.append("Tujuan: ").append(destinationLine());
+        msg.append("File name: ").append(filename).append('\n');
+        msg.append("Source: ").append(host).append('\n');
+        msg.append("Size: ").append(formatBytes(bytes.length)).append('\n');
+        msg.append("Destination: ").append(destinationLine());
         appendExecutableWarning(msg, filename);
 
         final boolean[] confirmed = {false};
         AlertDialog prompt = new AlertDialog.Builder(activity)
-            .setTitle("Unduh berkas?")
+            .setTitle("Download file?")
             .setMessage(msg.toString())
-            .setNegativeButton("Batal", null)
+            .setNegativeButton("Cancel", null)
             .setPositiveButton(positiveButtonLabel(), (d, w) -> {
                 confirmed[0] = true;
                 if (!activity.isSessionActiveAndVisible(key, view)) return;
                 if (Build.VERSION.SDK_INT >= 29) {
-                    activity.toast("Menyimpan " + filename + "\u2026");
+                    activity.toast("Saving " + filename + "\u2026");
                     io.execute(() -> writeBytesToDestination(filename, effectiveMime, bytes, null));
                 } else {
                     launchSaveDocument(new PendingSafDownload(
@@ -481,12 +481,12 @@ final class Downloads {
     private void confirmBlobDownload(String key, WebView view, String blobUrl,
                                      String contentDisposition, String mimeType) {
         if (activeBlobs.size() >= MAX_ACTIVE_BLOBS) {
-            activity.toast("Terlalu banyak unduhan blob aktif bersamaan.");
+            activity.toast("Too many active blob downloads at once.");
             return;
         }
         String pageUrl = view.getUrl();
         if (!DownloadPolicy.isSafeBlobForPage(blobUrl, pageUrl)) {
-            activity.toast("Tautan blob: tidak cocok dengan asal halaman saat ini.");
+            activity.toast("Blob link does not match the current page origin.");
             return;
         }
         String host = pageHostLabel(view) + " (blob:)";
@@ -499,16 +499,16 @@ final class Downloads {
         transfer.stageInPage();
 
         StringBuilder msg = new StringBuilder();
-        msg.append("Nama berkas: ").append(initialName).append('\n');
-        msg.append("Asal: ").append(host).append('\n');
-        msg.append("Tujuan: ").append(destinationLine()).append(" (batas 20 MB)");
+        msg.append("File name: ").append(initialName).append('\n');
+        msg.append("Source: ").append(host).append('\n');
+        msg.append("Destination: ").append(destinationLine()).append(" (20 MB limit)");
         appendExecutableWarning(msg, initialName);
 
         final boolean[] confirmed = {false};
         AlertDialog prompt = new AlertDialog.Builder(activity)
-            .setTitle("Unduh berkas?")
+            .setTitle("Download file?")
             .setMessage(msg.toString())
-            .setNegativeButton("Batal", (d, w) -> transfer.cancel(null))
+            .setNegativeButton("Cancel", (d, w) -> transfer.cancel(null))
             .setPositiveButton(positiveButtonLabel(), (d, w) -> {
                 confirmed[0] = true;
                 if (!activity.isSessionActiveAndVisible(key, view)) {
@@ -516,7 +516,7 @@ final class Downloads {
                     return;
                 }
                 if (Build.VERSION.SDK_INT >= 29) {
-                    activity.toast("Menyiapkan unduhan " + initialName + "\u2026");
+                    activity.toast("Preparing download " + initialName + "\u2026");
                     transfer.beginTransfer(null);
                 } else {
                     launchSaveDocument(new PendingSafDownload(
@@ -541,7 +541,7 @@ final class Downloads {
             if (isMediaStore) {
                 item = insertPendingDownload(resolver, filename, mimeType);
                 try (OutputStream out = resolver.openOutputStream(item)) {
-                    if (out == null) throw new IOException("Tidak dapat membuka berkas tujuan.");
+                    if (out == null) throw new IOException("Could not open the destination file.");
                     out.write(data);
                     out.flush();
                 }
@@ -552,14 +552,14 @@ final class Downloads {
                 markDownloadComplete(resolver, item);
             } else {
                 try (OutputStream out = resolver.openOutputStream(safUri, "wt")) {
-                    if (out == null) throw new IOException("Tidak dapat membuka lokasi terpilih.");
+                    if (out == null) throw new IOException("Could not open the selected location.");
                     out.write(data);
                     out.flush();
                 }
             }
             main.post(() -> {
                 if (!closed && !activity.isDestroyed()) {
-                    activity.toast("Unduhan selesai: " + filename);
+                    activity.toast("Download complete: " + filename);
                     alerts.downloaded(filename);
                 }
             });
@@ -570,7 +570,7 @@ final class Downloads {
             final String detail = safeErrorDetail(ex);
             main.post(() -> {
                 if (!closed && !activity.isDestroyed()) {
-                    activity.toast("Gagal menyimpan berkas: " + detail);
+                    activity.toast("Failed to save the file: " + detail);
                 }
             });
         }
@@ -578,7 +578,7 @@ final class Downloads {
 
     private static Uri insertPendingDownload(ContentResolver resolver, String filename, String mimeType)
             throws IOException {
-        if (Build.VERSION.SDK_INT < 29) throw new IOException("Memerlukan Android 10 ke atas.");
+        if (Build.VERSION.SDK_INT < 29) throw new IOException("Requires Android 10 or later.");
         ContentValues values = new ContentValues();
         values.put(MediaStore.Downloads.DISPLAY_NAME, filename);
         values.put(MediaStore.Downloads.MIME_TYPE,
@@ -586,14 +586,14 @@ final class Downloads {
         values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
         values.put(MediaStore.Downloads.IS_PENDING, 1);
         Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
-        if (uri == null) throw new IOException("MediaStore menolak pembuatan berkas.");
+        if (uri == null) throw new IOException("MediaStore refused to create the file.");
         return uri;
     }
 
     private OutputStream openDestination(ContentResolver resolver, Uri uri, boolean media) throws IOException {
         try {
             OutputStream out = media ? resolver.openOutputStream(uri) : resolver.openOutputStream(uri, "wt");
-            if (out == null) throw new IOException("Tidak dapat membuka berkas tujuan.");
+            if (out == null) throw new IOException("Could not open the destination file.");
             return out;
         } catch (IOException | RuntimeException ex) {
             if (media) deleteQuietly(uri);
@@ -603,7 +603,7 @@ final class Downloads {
 
     private static void markDownloadComplete(ContentResolver resolver, Uri item) throws IOException {
         if (Build.VERSION.SDK_INT < 29 || item == null)
-            throw new IOException("Tujuan MediaStore tidak tersedia.");
+            throw new IOException("MediaStore destination is not available.");
         ContentValues done = new ContentValues();
         done.put(MediaStore.Downloads.IS_PENDING, 0);
         DownloadPolicy.requirePublished(resolver.update(item, done, null, null));
@@ -726,11 +726,11 @@ final class Downloads {
                     if (cancelled || closed) return;
                     long remMs = VersionCompare.remainingMillis(deadlineNanos, System::nanoTime);
                     if (remMs <= 0L) {
-                        throw new SocketTimeoutException("Batas waktu total unduhan habis.");
+                        throw new SocketTimeoutException("Total download time limit reached.");
                     }
                     DownloadPolicy.SchemeKind kind = DownloadPolicy.classifyScheme(currentUrl);
                     if (kind != DownloadPolicy.SchemeKind.HTTPS && kind != DownloadPolicy.SchemeKind.HTTP) {
-                        fail("Alamat unduhan tidak aman ditolak.");
+                        fail("Unsafe download address rejected.");
                         return;
                     }
                     HttpURLConnection conn = (HttpURLConnection) new URL(currentUrl).openConnection();
@@ -772,7 +772,7 @@ final class Downloads {
                                     main.post(() -> {
                                         if (!closed && !activity.isDestroyed()) {
                                             activity.toast(
-                                                "Unduhan dialihkan ke host lain tanpa cookie sesi; jika gagal login, unduh ulang dari halaman."
+                                                "Download redirected to another host without the session cookie; if login fails, download again from the page."
                                             );
                                         }
                                     });
@@ -783,21 +783,21 @@ final class Downloads {
                         }
                         if (code == 401 || code == 403) {
                             if (cookieStrippedCrossHost) {
-                                fail("Unduhan ditolak server (HTTP " + code
-                                    + "): cookie sesi tidak dikirim ke host berbeda.");
+                                fail("Download rejected by the server (HTTP " + code
+                                    + "): the session cookie is not sent to a different host.");
                             } else {
-                                fail("Unduhan ditolak server (HTTP " + code + "). Periksa status login.");
+                                fail("Download rejected by the server (HTTP " + code + "). Check your login status.");
                             }
                             return;
                         }
                         if (code < 200 || code >= 300) {
-                            fail("Server mengembalikan kesalahan (HTTP " + code + ").");
+                            fail("The server returned an error (HTTP " + code + ").");
                             return;
                         }
 
                         long expectedLen = conn.getContentLengthLong();
                         if (expectedLen > DownloadPolicy.MAX_HTTP_DOWNLOAD_BYTES) {
-                            fail("Unduhan dibatalkan: ukuran berkas melebihi batas 100 MB.");
+                            fail("Download cancelled: file size exceeds the 100 MB limit.");
                             return;
                         }
 
@@ -810,18 +810,18 @@ final class Downloads {
                         conn.disconnect();
                     }
                 }
-                fail("Unduhan gagal: terlalu banyak pengalihan (maks. " + DownloadPolicy.MAX_HTTP_REDIRECTS + ").");
+                fail("Download failed: too many redirects (max. " + DownloadPolicy.MAX_HTTP_REDIRECTS + ").");
             } catch (SocketTimeoutException ex) {
-                fail("Waktu unduhan habis. Periksa koneksi lalu coba lagi.");
+                fail("Download timed out. Check your connection and try again.");
             } catch (UnknownHostException | ConnectException | NoRouteToHostException ex) {
-                fail("Tidak dapat terhubung ke server unduhan.");
+                fail("Could not connect to the download server.");
             } catch (SSLException ex) {
-                fail("Koneksi aman (HTTPS) unduhan gagal diverifikasi.");
+                fail("Secure (HTTPS) download connection could not be verified.");
             } catch (SizeLimitException ex) {
                 fail(ex.getMessage());
             } catch (Exception ex) {
                 if (!cancelled && !closed) {
-                    fail("Unduhan gagal: " + safeErrorDetail(ex));
+                    fail("Download failed: " + safeErrorDetail(ex));
                 }
             } finally {
                 activeHttp.remove(this);
@@ -831,7 +831,7 @@ final class Downloads {
 
         private void streamResponse(InputStream rawIn, long expectedLen, long deadlineNanos)
                 throws IOException, SizeLimitException {
-            if (rawIn == null) throw new IOException("Respons unduhan kosong.");
+            if (rawIn == null) throw new IOException("Empty download response.");
             ContentResolver resolver = activity.getContentResolver();
             boolean isMediaStore = safUri == null;
             Uri targetUri = isMediaStore
@@ -861,7 +861,7 @@ final class Downloads {
                     }
                     totalWritten += n;
                     if (totalWritten > DownloadPolicy.MAX_HTTP_DOWNLOAD_BYTES) {
-                        throw new SizeLimitException("Unduhan dibatalkan: ukuran berkas melebihi batas 100 MB.");
+                        throw new SizeLimitException("Download cancelled: file size exceeds the 100 MB limit.");
                     }
                     out.write(buf, 0, n);
                     long now = SystemClock.uptimeMillis();
@@ -873,7 +873,7 @@ final class Downloads {
             }
 
             if (expectedLen >= 0 && totalWritten != expectedLen)
-                throw new IOException("Ukuran berkas yang diterima tidak sesuai.");
+                throw new IOException("Received file size does not match.");
             out.flush();
             out.close();
 
@@ -895,7 +895,7 @@ final class Downloads {
             if (committed) {
                 main.post(() -> {
                     if (!closed && !activity.isDestroyed()) {
-                        activity.toast("Unduhan selesai: " + filename);
+                        activity.toast("Download complete: " + filename);
                         alerts.downloadDone(notifId, filename);
                     }
                 });
@@ -1016,15 +1016,15 @@ final class Downloads {
                 + "const viaXhr=()=>new Promise((res,rej)=>{const x=new XMLHttpRequest();"
                 + "x.open('GET'," + qUrl + ");x.responseType='blob';"
                 + "x.onload=()=>{if(x.status===0||(x.status>=200&&x.status<300))res(x.response);else rej(new Error('XHR '+x.status));};"
-                + "x.onerror=()=>rej(new Error('XHR gagal'));x.send();});"
+                + "x.onerror=()=>rej(new Error('XHR failed'));x.send();});"
                 + "const viaImage=()=>new Promise((res,rej)=>{const im=new Image();"
                 + "im.onload=()=>{try{const cv=document.createElement('canvas');"
                 + "cv.width=im.naturalWidth;cv.height=im.naturalHeight;"
-                + "if(!cv.width||!cv.height)throw new Error('gambar kosong');"
+                + "if(!cv.width||!cv.height)throw new Error('empty image');"
                 + "cv.getContext('2d').drawImage(im,0,0);"
-                + "cv.toBlob(b=>{if(b)res(b);else rej(new Error('canvas kosong'));},'image/png');"
+                + "cv.toBlob(b=>{if(b)res(b);else rej(new Error('empty canvas'));},'image/png');"
                 + "}catch(e){rej(e);}};"
-                + "im.onerror=()=>rej(new Error('gambar tidak terbaca'));im.src=" + qUrl + ";});"
+                + "im.onerror=()=>rej(new Error('image could not be read'));im.src=" + qUrl + ";});"
                 // Registry first: a blob retained at document start survives
                 // revokeObjectURL and page CSP, the two ways the fallbacks die.
                 + "const claimed=" + claim + ";"
@@ -1058,11 +1058,11 @@ final class Downloads {
                 view.evaluateJavascript(code, raw -> {
                     if (cancelled || closed) return;
                     if (!"\"ok\"".equals(raw)) {
-                        if (started) cancel("Gagal menyiapkan pembacaan berkas blob di halaman.");
+                        if (started) cancel("Failed to prepare reading the blob file in the page.");
                     }
                 });
             } catch (RuntimeException ex) {
-                if (started) cancel("Halaman tidak tersedia untuk membaca berkas blob.");
+                if (started) cancel("Page is not available to read the blob file.");
             }
         }
 
@@ -1105,42 +1105,42 @@ final class Downloads {
         private void pollReady(long deadline) {
             if (cancelled || closed) return;
             if (!activity.hasSessionView(key, view)) {
-                cancel("Sesi ditutup sebelum unduhan blob selesai.");
+                cancel("Session closed before the blob download finished.");
                 return;
             }
             callPage(Muse.json("op", "status"), reply -> {
                 if (cancelled || closed) return;
                 if (!(reply instanceof JSONObject obj)) {
-                    cancel("Pembacaan berkas blob terputus (halaman berubah).");
+                    cancel("Blob file reading interrupted (page changed).");
                     return;
                 }
                 String st = obj.optString("st", "error");
                 if ("loading".equals(st)) {
                     if (System.currentTimeMillis() > deadline) {
-                        cancel("Waktu membaca berkas blob habis.");
+                        cancel("Timed out reading the blob file.");
                     } else {
                         main.postDelayed(() -> pollReady(deadline), 100);
                     }
                     return;
                 }
                 if ("too_large".equals(st)) {
-                    cancel("Unduhan blob dibatalkan: ukuran melebihi batas 20 MB.");
+                    cancel("Blob download cancelled: size exceeds the 20 MB limit.");
                     return;
                 }
                 if ("empty".equals(st)) {
-                    cancel("Berkas blob kosong dan tidak dapat diunduh.");
+                    cancel("Blob file is empty and cannot be downloaded.");
                     return;
                 }
                 if (!"ready".equals(st)) {
                     String detail = obj.optString("err", "").trim();
-                    cancel("Gagal membaca berkas blob dari halaman"
-                        + (detail.isEmpty() ? " (tautan mungkin sudah kedaluwarsa)."
+                    cancel("Failed to read the blob file from the page"
+                        + (detail.isEmpty() ? " (the link may have expired)."
                                             : ": " + detail));
                     return;
                 }
                 totalSize = obj.optLong("size", 0);
                 if (totalSize <= 0 || totalSize > DownloadPolicy.MAX_LOCAL_DOWNLOAD_BYTES) {
-                    cancel("Ukuran berkas blob di luar batas aman.");
+                    cancel("Blob file size is outside the safe limit.");
                     return;
                 }
                 String detectedMime = DownloadPolicy.cleanMimeType(obj.optString("type", ""));
@@ -1186,7 +1186,7 @@ final class Downloads {
                     main.post(this::requestNextChunk);
                 } catch (Exception ex) {
                     String detail = safeErrorDetail(ex);
-                    main.post(() -> cancel("Gagal membuat berkas unduhan: " + detail));
+                    main.post(() -> cancel("Failed to create the download file: " + detail));
                 }
             });
         }
@@ -1202,7 +1202,7 @@ final class Downloads {
             callPage(Muse.json("op", "prep", "off", currentOffset, "len", len), reply -> {
                 if (cancelled || closed) return;
                 if (!"ok".equals(reply)) {
-                    cancel("Gagal menyiapkan potongan berkas blob.");
+                    cancel("Failed to prepare a blob file chunk.");
                     return;
                 }
                 pollChunk(currentOffset, len, System.currentTimeMillis() + BLOB_CHUNK_TIMEOUT_MS);
@@ -1214,20 +1214,20 @@ final class Downloads {
             callPage(Muse.json("op", "take", "off", currentOffset), reply -> {
                 if (cancelled || closed) return;
                 if (!(reply instanceof JSONObject obj)) {
-                    cancel("Transfer potongan blob terputus.");
+                    cancel("Blob chunk transfer interrupted.");
                     return;
                 }
                 String st = obj.optString("st", "error");
                 if ("reading".equals(st)) {
                     if (System.currentTimeMillis() > deadline) {
-                        cancel("Waktu membaca potongan berkas blob habis.");
+                        cancel("Timed out reading a blob file chunk.");
                     } else {
                         main.postDelayed(() -> pollChunk(currentOffset, expectedLen, deadline), 50);
                     }
                     return;
                 }
                 if (!"ready".equals(st)) {
-                    cancel("Gagal membaca potongan berkas blob.");
+                    cancel("Failed to read a blob file chunk.");
                     return;
                 }
                 String b64 = obj.optString("data", "");
@@ -1237,9 +1237,9 @@ final class Downloads {
                         synchronized (this) {
                             if (cancelled || closed || stream == null) return;
                             if (decoded.length != expectedLen || offset + decoded.length > totalSize)
-                                throw new IOException("Ukuran potongan blob tidak sesuai.");
+                                throw new IOException("Blob chunk size does not match.");
                             if (offset + decoded.length > DownloadPolicy.MAX_LOCAL_DOWNLOAD_BYTES) {
-                                throw new IOException("Ukuran berkas melebihi batas 20 MB.");
+                                throw new IOException("File size exceeds the 20 MB limit.");
                             }
                             stream.write(decoded);
                         }
@@ -1247,14 +1247,14 @@ final class Downloads {
                             if (cancelled || closed) return;
                             offset += decoded.length;
                             if (decoded.length == 0 && offset < totalSize) {
-                                cancel("Potongan berkas blob kosong tak terduga.");
+                                cancel("Unexpected empty blob file chunk.");
                                 return;
                             }
                             requestNextChunk();
                         });
                     } catch (Exception ex) {
                         String detail = safeErrorDetail(ex);
-                        main.post(() -> cancel("Gagal menulis berkas blob: " + detail));
+                        main.post(() -> cancel("Failed to write the blob file: " + detail));
                     }
                 });
             });
@@ -1277,7 +1277,7 @@ final class Downloads {
                     stream = null;
                 }
                 try {
-                    if (out == null) throw new IOException("Aliran berkas sudah ditutup.");
+                    if (out == null) throw new IOException("File stream is already closed.");
                     try (OutputStream destination = out) {
                         destination.flush();
                     }
@@ -1301,7 +1301,7 @@ final class Downloads {
                             activeBlobs.remove(id);
                             cleanupPageSlot();
                             if (!closed && !activity.isDestroyed()) {
-                                activity.toast("Unduhan selesai: " + filename);
+                                activity.toast("Download complete: " + filename);
                                 alerts.downloaded(filename);
                             }
                         });
@@ -1314,7 +1314,7 @@ final class Downloads {
                     }
                     deleteQuietly(uri);
                     String detail = safeErrorDetail(ex);
-                    main.post(() -> cancel("Gagal menyelesaikan unduhan: " + detail));
+                    main.post(() -> cancel("Failed to finish the download: " + detail));
                 }
             });
         }

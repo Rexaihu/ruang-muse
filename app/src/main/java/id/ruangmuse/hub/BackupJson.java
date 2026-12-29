@@ -70,7 +70,7 @@ final class BackupJson {
 
     static ParsedEnvelope parseEnvelope(Obj env) throws BackupPolicy.ValidationException {
         if (env == null) {
-            throw new BackupPolicy.ValidationException("Format berkas backup tidak valid.");
+            throw new BackupPolicy.ValidationException("Invalid backup file format.");
         }
         String format = strictString(env, "format", false);
         int version = strictIntRequired(env, "version");
@@ -86,8 +86,8 @@ final class BackupJson {
 
         boolean encrypted = strictBoolRequired(env, "encrypted");
         if (encrypted) {
-            Obj kdf = strictObj(env, "kdf", "Metadata KDF backup tidak lengkap.");
-            Obj cipher = strictObj(env, "cipher", "Metadata cipher backup tidak lengkap.");
+            Obj kdf = strictObj(env, "kdf", "Incomplete backup KDF metadata.");
+            Obj cipher = strictObj(env, "cipher", "Incomplete backup cipher metadata.");
             String ciphertext = strictString(env, "ciphertext", false);
 
             String kdfName = strictString(kdf, "name", false);
@@ -110,15 +110,15 @@ final class BackupJson {
             return new ParsedEnvelope(true, exportedAt, encEnv, null);
         }
 
-        Obj dataObj = strictObj(env, "data", "Bagian data backup tidak ditemukan.");
+        Obj dataObj = strictObj(env, "data", "Backup data section not found.");
         return new ParsedEnvelope(false, exportedAt, null, dataObj);
     }
 
     static ParsedPayload parsePayload(Obj obj, boolean loadLocalAvatars,
                                       AvatarReader localReader, Base64Decoder b64Decoder)
             throws BackupPolicy.ValidationException {
-        if (obj == null) throw new BackupPolicy.ValidationException("Isi backup tidak valid.");
-        Obj setObj = strictObj(obj, "settings", "Pengaturan backup tidak ditemukan.");
+        if (obj == null) throw new BackupPolicy.ValidationException("Invalid backup contents.");
+        Obj setObj = strictObj(obj, "settings", "Backup settings not found.");
 
         String displayName = strictString(setObj, "name", true);
         boolean dark = strictBool(setObj, "dark", false);
@@ -130,14 +130,14 @@ final class BackupJson {
         Map<String, Boolean> rules = new LinkedHashMap<>();
         List<String> fileActiveRules = new ArrayList<>();
         if (setObj.has("rules") && !setObj.isNull("rules")) {
-            Obj rulesObj = strictObj(setObj, "rules", "Format aturan backup tidak valid.");
+            Obj rulesObj = strictObj(setObj, "rules", "Invalid backup rules format.");
             if (rulesObj.length() > BackupPolicy.ALLOWED_RULES.size()) {
-                throw new BackupPolicy.ValidationException("Jumlah aturan Auto Approve melebihi batas.");
+                throw new BackupPolicy.ValidationException("Number of Auto Approve rules exceeds the limit.");
             }
             for (String k : rulesObj.keys()) {
                 Object v = rulesObj.opt(k);
                 if (!(v instanceof Boolean b)) {
-                    throw new BackupPolicy.ValidationException("Nilai aturan harus boolean.");
+                    throw new BackupPolicy.ValidationException("Rule values must be boolean.");
                 }
                 rules.put(k, b);
                 if (b && BackupPolicy.ALLOWED_RULES.contains(k)) {
@@ -149,10 +149,10 @@ final class BackupJson {
             displayName, dark, view, panels, notifyDone, snippets, rules
         );
 
-        Arr accArr = strictArr(obj, "accounts", "Daftar akun backup tidak ditemukan.");
+        Arr accArr = strictArr(obj, "accounts", "Backup account list not found.");
         if (accArr.length() > BackupPolicy.MAX_ACCOUNTS) {
             throw new BackupPolicy.ValidationException(
-                "Jumlah akun melebihi batas maksimal (" + BackupPolicy.MAX_ACCOUNTS + ")."
+                "Number of accounts exceeds the maximum limit (" + BackupPolicy.MAX_ACCOUNTS + ")."
             );
         }
         List<BackupPolicy.AccountData> accounts = new ArrayList<>(accArr.length());
@@ -160,7 +160,7 @@ final class BackupJson {
         for (int i = 0; i < accArr.length(); i++) {
             Object rawAcc = accArr.opt(i);
             if (!(rawAcc instanceof Obj a)) {
-                throw new BackupPolicy.ValidationException("Entri akun tidak valid.");
+                throw new BackupPolicy.ValidationException("Invalid account entry.");
             }
             int id = strictInt(a, "id", -1);
             String name = strictString(a, "name", false);
@@ -178,10 +178,10 @@ final class BackupJson {
 
         List<Integer> watched = new ArrayList<>();
         if (obj.has("watched") && !obj.isNull("watched")) {
-            Arr wArr = strictArr(obj, "watched", "Daftar pantau backup tidak valid.");
+            Arr wArr = strictArr(obj, "watched", "Invalid backup watch list.");
             if (wArr.length() > BackupPolicy.MAX_WATCHED) {
                 throw new BackupPolicy.ValidationException(
-                    "Daftar pantau melebihi batas maksimal (" + BackupPolicy.MAX_WATCHED + ")."
+                    "Watch list exceeds the maximum limit (" + BackupPolicy.MAX_WATCHED + ")."
                 );
             }
             for (int i = 0; i < wArr.length(); i++) {
@@ -191,16 +191,16 @@ final class BackupJson {
 
         List<BackupPolicy.SkillData> skills = new ArrayList<>();
         if (obj.has("skills") && !obj.isNull("skills")) {
-            Arr sArr = strictArr(obj, "skills", "Daftar Skill backup tidak valid.");
+            Arr sArr = strictArr(obj, "skills", "Invalid backup Skill list.");
             if (sArr.length() > BackupPolicy.MAX_SKILLS) {
                 throw new BackupPolicy.ValidationException(
-                    "Jumlah Skill melebihi batas maksimal (" + BackupPolicy.MAX_SKILLS + ")."
+                    "Number of Skills exceeds the maximum limit (" + BackupPolicy.MAX_SKILLS + ")."
                 );
             }
             for (int i = 0; i < sArr.length(); i++) {
                 Object rawSkill = sArr.opt(i);
                 if (!(rawSkill instanceof Obj s)) {
-                    throw new BackupPolicy.ValidationException("Entri Skill tidak valid.");
+                    throw new BackupPolicy.ValidationException("Invalid Skill entry.");
                 }
                 String name = strictString(s, "name", false);
                 String text = strictString(s, "text", false);
@@ -208,9 +208,9 @@ final class BackupJson {
                 int revision = s.has("revision") && !s.isNull("revision") ? strictInt(s, "revision", -1) : 1;
                 List<Integer> links = new ArrayList<>();
                 if (s.has("links") && !s.isNull("links")) {
-                    Arr lArr = strictArr(s, "links", "Tautan Skill tidak valid.");
+                    Arr lArr = strictArr(s, "links", "Invalid Skill links.");
                     if (lArr.length() > BackupPolicy.MAX_ACCOUNTS) {
-                        throw new BackupPolicy.ValidationException("Tautan Skill melebihi batas akun.");
+                        throw new BackupPolicy.ValidationException("Skill links exceed the account limit.");
                     }
                     for (int j = 0; j < lArr.length(); j++) {
                         links.add(strictArrayInt(lArr, j));
@@ -236,33 +236,33 @@ final class BackupJson {
                 }
             }
         } else if (obj.has("avatars") && !obj.isNull("avatars")) {
-            Obj avObj = strictObj(obj, "avatars", "Format lampiran avatar tidak valid.");
+            Obj avObj = strictObj(obj, "avatars", "Invalid avatar attachments format.");
             if (avObj.length() > BackupPolicy.MAX_ACCOUNTS) {
-                throw new BackupPolicy.ValidationException("Jumlah lampiran avatar melebihi batas.");
+                throw new BackupPolicy.ValidationException("Number of avatar attachments exceeds the limit.");
             }
             int maxB64Len = (BackupPolicy.MAX_AVATAR_BYTES * 4) / 3 + 16;
             for (String fname : avObj.keys()) {
                 if (!BackupPolicy.isSafeAvatarFilename(fname)) {
-                    throw new BackupPolicy.ValidationException("Nama berkas lampiran avatar tidak aman ditolak.");
+                    throw new BackupPolicy.ValidationException("Unsafe avatar attachment file name rejected.");
                 }
                 if (!referencedPhotos.contains(fname)) {
-                    throw new BackupPolicy.ValidationException("Lampiran avatar tidak direferensikan oleh akun mana pun.");
+                    throw new BackupPolicy.ValidationException("Avatar attachment is not referenced by any account.");
                 }
                 Object val = avObj.opt(fname);
                 if (!(val instanceof String b64)) {
-                    throw new BackupPolicy.ValidationException("Data lampiran avatar harus teks base64.");
+                    throw new BackupPolicy.ValidationException("Avatar attachment data must be base64 text.");
                 }
                 if (b64.isEmpty() || b64.length() > maxB64Len) {
-                    throw new BackupPolicy.ValidationException("Ukuran lampiran avatar melebihi batas.");
+                    throw new BackupPolicy.ValidationException("Avatar attachment size exceeds the limit.");
                 }
                 try {
                     byte[] decoded = b64Decoder.decode(b64);
                     if (!BackupPolicy.isValidWebp(decoded)) {
-                        throw new BackupPolicy.ValidationException("Data gambar avatar bukan WebP valid atau terlalu besar.");
+                        throw new BackupPolicy.ValidationException("Avatar image data is not a valid WebP or is too large.");
                     }
                     avatars.put(fname, decoded);
                 } catch (IllegalArgumentException ex) {
-                    throw new BackupPolicy.ValidationException("Data base64 lampiran avatar tidak valid.");
+                    throw new BackupPolicy.ValidationException("Invalid base64 avatar attachment data.");
                 }
             }
         }
@@ -300,21 +300,21 @@ final class BackupJson {
         Object val = obj.opt(key);
         if (!(val instanceof String s)) {
             if (allowEmpty && (!obj.has(key) || obj.isNull(key))) return "";
-            throw new BackupPolicy.ValidationException("Field '" + key + "' harus berupa teks.");
+            throw new BackupPolicy.ValidationException("Field '" + key + "' must be text.");
         }
         if (!allowEmpty && s.isEmpty()) {
-            throw new BackupPolicy.ValidationException("Field '" + key + "' tidak boleh kosong.");
+            throw new BackupPolicy.ValidationException("Field '" + key + "' must not be empty.");
         }
         return s;
     }
 
     private static boolean strictBoolRequired(Obj obj, String key) throws BackupPolicy.ValidationException {
         if (!obj.has(key) || obj.isNull(key)) {
-            throw new BackupPolicy.ValidationException("Field '" + key + "' wajib ada dan berupa boolean.");
+            throw new BackupPolicy.ValidationException("Field '" + key + "' is required and must be a boolean.");
         }
         Object val = obj.opt(key);
         if (!(val instanceof Boolean b)) {
-            throw new BackupPolicy.ValidationException("Field '" + key + "' harus boolean.");
+            throw new BackupPolicy.ValidationException("Field '" + key + "' must be a boolean.");
         }
         return b;
     }
@@ -324,26 +324,26 @@ final class BackupJson {
         if (!obj.has(key) || obj.isNull(key)) return fallback;
         Object val = obj.opt(key);
         if (!(val instanceof Boolean b)) {
-            throw new BackupPolicy.ValidationException("Field '" + key + "' harus boolean.");
+            throw new BackupPolicy.ValidationException("Field '" + key + "' must be a boolean.");
         }
         return b;
     }
 
     private static int strictIntRequired(Obj obj, String key) throws BackupPolicy.ValidationException {
         if (!obj.has(key) || obj.isNull(key)) {
-            throw new BackupPolicy.ValidationException("Field '" + key + "' wajib ada dan berupa bilangan bulat.");
+            throw new BackupPolicy.ValidationException("Field '" + key + "' is required and must be an integer.");
         }
-        return asExactInt(obj.opt(key), "Field '" + key + "' harus bilangan bulat.");
+        return asExactInt(obj.opt(key), "Field '" + key + "' must be an integer.");
     }
 
     private static int strictInt(Obj obj, String key, int fallback)
             throws BackupPolicy.ValidationException {
         if (!obj.has(key) || obj.isNull(key)) return fallback;
-        return asExactInt(obj.opt(key), "Field '" + key + "' harus bilangan bulat.");
+        return asExactInt(obj.opt(key), "Field '" + key + "' must be an integer.");
     }
 
     private static int strictArrayInt(Arr arr, int index) throws BackupPolicy.ValidationException {
-        return asExactInt(arr.opt(index), "Daftar ID harus berisi bilangan bulat.");
+        return asExactInt(arr.opt(index), "ID list must contain integers.");
     }
 
     private static int asExactInt(Object val, String errMsg) throws BackupPolicy.ValidationException {

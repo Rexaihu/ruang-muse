@@ -73,12 +73,12 @@ final class BackupPolicy {
         String summaryNote() {
             if (!hasAny()) return "";
             List<String> parts = new ArrayList<>();
-            if (droppedAccounts > 0) parts.add(droppedAccounts + " akun tidak ikut (>50)");
-            if (droppedSkills > 0) parts.add(droppedSkills + " Skill tidak ikut (>100)");
-            if (droppedWatched > 0) parts.add(droppedWatched + " pantau tidak ikut (>4)");
-            if (truncatedFields > 0) parts.add(truncatedFields + " teks dipotong sesuai batas");
-            if (failedAvatars > 0) parts.add(failedAvatars + " avatar lokal gagal dimuat");
-            return " Catatan: " + String.join(", ", parts) + ".";
+            if (droppedAccounts > 0) parts.add(droppedAccounts + " accounts not included (>50)");
+            if (droppedSkills > 0) parts.add(droppedSkills + " Skills not included (>100)");
+            if (droppedWatched > 0) parts.add(droppedWatched + " watch-list entries not included (>4)");
+            if (truncatedFields > 0) parts.add(truncatedFields + " text fields truncated to fit the limit");
+            if (failedAvatars > 0) parts.add(failedAvatars + " local avatars failed to load");
+            return " Note: " + String.join(", ", parts) + ".";
         }
     }
 
@@ -238,10 +238,10 @@ final class BackupPolicy {
 
     static void validateEnvelopeHeader(String format, int version) throws ValidationException {
         if (!FORMAT.equals(format)) {
-            throw new ValidationException("Format berkas backup tidak dikenali.");
+            throw new ValidationException("Unrecognized backup file format.");
         }
         if (version != VERSION) {
-            throw new ValidationException("Versi berkas backup (" + version + ") tidak didukung.");
+            throw new ValidationException("Backup file version (" + version + ") is not supported.");
         }
     }
 
@@ -254,10 +254,10 @@ final class BackupPolicy {
 
     // Legacy rules are accepted for compatibility but can never be re-enabled.
     static BackupPayload validateForExport(BackupPayload raw) throws ValidationException {
-        if (raw == null) throw new ValidationException("Isi backup kosong.");
-        if (raw.accounts == null) throw new ValidationException("Daftar akun pada backup tidak valid.");
+        if (raw == null) throw new ValidationException("Backup contents are empty.");
+        if (raw.accounts == null) throw new ValidationException("Invalid account list in backup.");
         if (raw.accounts.size() > MAX_ACCOUNTS) {
-            throw new ValidationException("Jumlah akun melebihi batas maksimal (" + MAX_ACCOUNTS + ").");
+            throw new ValidationException("Number of accounts exceeds the maximum limit (" + MAX_ACCOUNTS + ").");
         }
 
         List<AccountData> accounts = new ArrayList<>(raw.accounts.size());
@@ -268,45 +268,45 @@ final class BackupPolicy {
 
         for (int i = 0; i < raw.accounts.size(); i++) {
             AccountData a = raw.accounts.get(i);
-            if (a == null) throw new ValidationException("Entri akun ke-" + (i + 1) + " tidak valid.");
+            if (a == null) throw new ValidationException("Account entry #" + (i + 1) + " is invalid.");
             if (a.id <= 0 || a.id > 1_000_000) {
-                throw new ValidationException("ID akun ke-" + (i + 1) + " tidak valid.");
+                throw new ValidationException("Account ID #" + (i + 1) + " is invalid.");
             }
             if (!accountIds.add(a.id)) {
-                throw new ValidationException("Ditemukan ID akun duplikat dalam backup.");
+                throw new ValidationException("Duplicate account ID found in backup.");
             }
             if (a.name == null || hasForbiddenNameChars(a.name)) {
-                throw new ValidationException("Nama akun ke-" + (i + 1) + " mengandung karakter tidak valid.");
+                throw new ValidationException("Account name #" + (i + 1) + " contains invalid characters.");
             }
             String trimmedName = a.name.trim();
             if (trimmedName.isEmpty() || trimmedName.length() > MAX_ACCOUNT_NAME) {
-                throw new ValidationException("Panjang nama akun harus 1-" + MAX_ACCOUNT_NAME + " karakter.");
+                throw new ValidationException("Account name length must be 1-" + MAX_ACCOUNT_NAME + " characters.");
             }
             String email = a.email == null ? "" : a.email.trim();
             if (!email.isEmpty() && !isValidEmail(email)) {
-                throw new ValidationException("Format email akun ke-" + (i + 1) + " tidak valid.");
+                throw new ValidationException("Email format for account #" + (i + 1) + " is invalid.");
             }
             if (!email.isEmpty() && !emails.add(email.toLowerCase(Locale.ROOT))) {
-                throw new ValidationException("Ditemukan email akun duplikat dalam backup.");
+                throw new ValidationException("Duplicate account email found in backup.");
             }
             if (a.pic < 1 || a.pic > 6) {
-                throw new ValidationException("Pilihan avatar bawaan akun ke-" + (i + 1) + " tidak valid.");
+                throw new ValidationException("Default avatar choice for account #" + (i + 1) + " is invalid.");
             }
             String photo = a.photo == null ? "" : a.photo;
             if (!photo.isEmpty()) {
                 if (!isSafeAvatarFilename(photo)) {
-                    throw new ValidationException("Nama berkas avatar tidak aman ditolak.");
+                    throw new ValidationException("Unsafe avatar file name rejected.");
                 }
                 referencedPhotos.add(photo);
             }
             if (!a.backupId.isEmpty() &&
                 (!a.backupId.matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
                     || !backupIds.add(a.backupId))) {
-                throw new ValidationException("ID profil backup tidak valid atau duplikat.");
+                throw new ValidationException("Invalid or duplicate backup profile ID.");
             }
             String avatarColor = a.avatarColor == null ? "" : a.avatarColor;
             if (!isValidAvatarColor(avatarColor)) {
-                throw new ValidationException("Pilihan warna avatar akun ke-" + (i + 1) + " tidak valid.");
+                throw new ValidationException("Avatar color choice for account #" + (i + 1) + " is invalid.");
             }
             accounts.add(new AccountData(a.id, trimmedName, email, a.pic, photo, a.backupId, avatarColor));
         }
@@ -314,12 +314,12 @@ final class BackupPolicy {
         List<Integer> watched = new ArrayList<>();
         if (raw.watched != null) {
             if (raw.watched.size() > MAX_WATCHED) {
-                throw new ValidationException("Daftar pantau melebihi batas maksimal (" + MAX_WATCHED + ").");
+                throw new ValidationException("Watch list exceeds the maximum limit (" + MAX_WATCHED + ").");
             }
             Set<Integer> seenWatched = new HashSet<>();
             for (Integer id : raw.watched) {
                 if (id == null || !accountIds.contains(id)) {
-                    throw new ValidationException("Daftar pantau merujuk akun yang tidak ada.");
+                    throw new ValidationException("Watch list refers to a non-existent account.");
                 }
                 if (seenWatched.add(id)) watched.add(id);
             }
@@ -328,40 +328,40 @@ final class BackupPolicy {
         List<SkillData> skills = new ArrayList<>();
         if (raw.skills != null) {
             if (raw.skills.size() > MAX_SKILLS) {
-                throw new ValidationException("Jumlah Skill melebihi batas maksimal (" + MAX_SKILLS + ").");
+                throw new ValidationException("Number of Skills exceeds the maximum limit (" + MAX_SKILLS + ").");
             }
             for (int i = 0; i < raw.skills.size(); i++) {
                 SkillData s = raw.skills.get(i);
-                if (s == null) throw new ValidationException("Entri Skill ke-" + (i + 1) + " tidak valid.");
+                if (s == null) throw new ValidationException("Skill entry #" + (i + 1) + " is invalid.");
                 if (s.name == null || hasForbiddenNameChars(s.name)) {
-                    throw new ValidationException("Nama Skill ke-" + (i + 1) + " mengandung karakter tidak valid.");
+                    throw new ValidationException("Skill name #" + (i + 1) + " contains invalid characters.");
                 }
                 String sName = s.name.trim();
                 if (sName.isEmpty() || sName.length() > MAX_SKILL_NAME) {
-                    throw new ValidationException("Panjang nama Skill harus 1-" + MAX_SKILL_NAME + " karakter.");
+                    throw new ValidationException("Skill name length must be 1-" + MAX_SKILL_NAME + " characters.");
                 }
                 if (s.text == null || hasNul(s.text)) {
-                    throw new ValidationException("Isi Skill ke-" + (i + 1) + " tidak valid.");
+                    throw new ValidationException("Skill content #" + (i + 1) + " is invalid.");
                 }
                 String sText = s.text;
                 if (sText.trim().isEmpty() || sText.length() > MAX_SKILL_TEXT) {
-                    throw new ValidationException("Panjang isi Skill harus 1-" + MAX_SKILL_TEXT + " karakter.");
+                    throw new ValidationException("Skill content length must be 1-" + MAX_SKILL_TEXT + " characters.");
                 }
                 if (s.from != 0 && !accountIds.contains(s.from)) {
-                    throw new ValidationException("Sumber Skill ke-" + (i + 1) + " merujuk akun yang tidak ada.");
+                    throw new ValidationException("Skill source #" + (i + 1) + " refers to a non-existent account.");
                 }
                 if (s.revision < 1 || s.revision > MAX_REVISION) {
-                    throw new ValidationException("Nomor revisi Skill ke-" + (i + 1) + " tidak valid.");
+                    throw new ValidationException("Skill revision number #" + (i + 1) + " is invalid.");
                 }
                 List<Integer> links = new ArrayList<>();
                 if (s.links != null) {
                     if (s.links.size() > MAX_ACCOUNTS) {
-                        throw new ValidationException("Tautan Skill melebihi batas akun.");
+                        throw new ValidationException("Skill links exceed the account limit.");
                     }
                     Set<Integer> seenLinks = new HashSet<>();
                     for (Integer lid : s.links) {
                         if (lid == null || !accountIds.contains(lid)) {
-                            throw new ValidationException("Tautan Skill merujuk akun yang tidak ada.");
+                            throw new ValidationException("Skill link refers to a non-existent account.");
                         }
                         if (lid != s.from && seenLinks.add(lid)) links.add(lid);
                     }
@@ -371,25 +371,25 @@ final class BackupPolicy {
         }
 
         SettingsData rawSet = raw.settings;
-        if (rawSet == null) throw new ValidationException("Bagian pengaturan backup tidak ada.");
+        if (rawSet == null) throw new ValidationException("Backup settings section is missing.");
         String displayName = rawSet.name == null ? "" : rawSet.name.trim();
         if (displayName.length() > MAX_DISPLAY_NAME || hasForbiddenNameChars(displayName)) {
-            throw new ValidationException("Nama tampilan pada pengaturan tidak valid.");
+            throw new ValidationException("Invalid display name in settings.");
         }
         if (!"grid".equals(rawSet.view) && !"list".equals(rawSet.view)) {
-            throw new ValidationException("Mode tampilan pada pengaturan tidak valid.");
+            throw new ValidationException("Invalid view mode in settings.");
         }
         if (rawSet.panels != 2 && rawSet.panels != 4) {
-            throw new ValidationException("Jumlah panel pantau harus 2 atau 4.");
+            throw new ValidationException("Number of monitor panels must be 2 or 4.");
         }
         Map<String, Boolean> cleanRules = new LinkedHashMap<>();
         if (rawSet.rules != null) {
             if (rawSet.rules.size() > ALLOWED_RULES.size()) {
-                throw new ValidationException("Jumlah aturan Auto Approve melebihi batas.");
+                throw new ValidationException("Number of Auto Approve rules exceeds the limit.");
             }
             for (Map.Entry<String, Boolean> e : rawSet.rules.entrySet()) {
                 if (!ALLOWED_RULES.contains(e.getKey()) || e.getValue() == null) {
-                    throw new ValidationException("Aturan Auto Approve tidak dikenali dalam backup.");
+                    throw new ValidationException("Unrecognized Auto Approve rule in backup.");
                 }
             }
         }
@@ -402,19 +402,19 @@ final class BackupPolicy {
         Map<String, byte[]> avatars = new LinkedHashMap<>();
         if (raw.avatars != null) {
             if (raw.avatars.size() > MAX_ACCOUNTS) {
-                throw new ValidationException("Jumlah lampiran avatar melebihi batas.");
+                throw new ValidationException("Number of avatar attachments exceeds the limit.");
             }
             for (Map.Entry<String, byte[]> e : raw.avatars.entrySet()) {
                 String fname = e.getKey();
                 if (!isSafeAvatarFilename(fname)) {
-                    throw new ValidationException("Nama berkas lampiran avatar tidak aman ditolak.");
+                    throw new ValidationException("Unsafe avatar attachment file name rejected.");
                 }
                 if (!referencedPhotos.contains(fname)) {
-                    throw new ValidationException("Lampiran avatar tidak direferensikan oleh akun mana pun.");
+                    throw new ValidationException("Avatar attachment is not referenced by any account.");
                 }
                 byte[] bytes = e.getValue();
                 if (!isValidWebp(bytes)) {
-                    throw new ValidationException("Data gambar avatar bukan WebP valid atau terlalu besar.");
+                    throw new ValidationException("Avatar image data is not a valid WebP or is too large.");
                 }
                 avatars.put(fname, bytes);
             }
