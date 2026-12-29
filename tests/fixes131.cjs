@@ -76,13 +76,13 @@ const callCode = (b, args) =>
           if (window.sendMode === "delayed_clear") {
             const txt = area.value;
             area.value = "";
-            setTimeout(() => {
+            window.finishFixture = () => {
               const item = document.createElement("div");
               item.dataset.messageAuthorRole = "user";
               item.dataset.messageId = "m-" + window.clicks;
               item.textContent = txt;
               conversation.append(item);
-            }, 120);
+            };
             return;
           }
           const el = document.querySelector("textarea, .ProseMirror");
@@ -190,7 +190,7 @@ const callCode = (b, args) =>
     assert.equal(await act("send"), "clicked");
     assert.equal(await musePage.inputValue("textarea"), "");
     assert.equal(await act("verify"), "wait");
-    await musePage.waitForTimeout(200);
+    await musePage.evaluate(() => window.finishFixture());
     assert.equal(await act("verify"), "confirmed");
     assert.equal(await act("clear"), "ok");
 
@@ -707,7 +707,7 @@ const callCode = (b, args) =>
     });
 
     await dashPage.goto("https://appassets.androidplatform.net/index.html");
-    assert.equal(await dashPage.evaluate(() => appVersion), "1.3.2");
+    assert.equal(await dashPage.evaluate(() => appVersion), "1.4.0");
     assert.equal(await dashPage.evaluate(() => MAX_ACCOUNTS), 50);
 
     // Seed one account with saved custom avatar A
@@ -1336,7 +1336,10 @@ const callCode = (b, args) =>
       const wakeNotice = document.querySelector("#notice").textContent;
 
       // 5) confirmSleep with 52 active accounts -> chunked into <=50 commands (50 + 2)
-      state.accounts.forEach((a) => (a.active = true));
+      state.accounts.forEach(a => {
+        a.active = true;
+        observe(a, {state:"", pending:[]});
+      });
       cmds.length = 0;
       updateAction("confirmSleep");
       const sleepChunkSizes = cmds

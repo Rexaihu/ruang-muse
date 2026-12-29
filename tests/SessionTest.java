@@ -63,7 +63,7 @@ public class SessionTest extends Instrumentation {
             step("four panels, column and full room preserve WebViews");
             waitFor("work.events.filter(x=>x.status==='session').length===4");
             waitFor("JSON.parse(Ruang.readActivity()).events.filter(x=>x.status==='session').length===4");
-            waitFor("!state.autoApprove");
+            waitFor("!state.autoApprove && typeof Ruang.setAutoSession==='undefined'");
             step("sessions counted once and auto approval disabled");
             runOnMainSync(()->{
                for(WebView v:new WebView[]{a,b})
@@ -85,7 +85,13 @@ public class SessionTest extends Instrumentation {
             runOnMainSync(()->activity.onBackPressed());
             js(dashboard,"go('home');document.querySelector('.card [data-act=toggle]').click();true");
             waitFor("!state.accounts[0].active && state.accounts[1].active");
-            result.putString("result","PASS dashboard, profiles, grid, column, storage separation and sleep");
+            // Do not request deletion of any profile. Closing old sessions must
+            // not depend on a response to that second dialog.
+            js(dashboard, "Ruang.replaceConfig(JSON.stringify({accounts:[],skills:[],next:1}))");
+            waitFor("JSON.parse(Ruang.read()).accounts.length===0 && Ruang.readActivity()==='null'");
+            waitFor("state.accounts.every(a=>!a.active)");
+            step("replacement closed all sessions before deletion prompt");
+            result.putString("result","PASS dashboard, profiles, layout, storage separation, sleep and replacement");
             finish(Activity.RESULT_OK,result);
         } catch(Throwable e) {
             result.putString("result","FAIL "+e);

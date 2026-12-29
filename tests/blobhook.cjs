@@ -1,4 +1,4 @@
-// Regression tests for Ruang Muse 1.3.2 blob-download retention hook:
+// Regression tests for Ruang Muse 1.3.3 blob-download retention hook:
 // a blob revoked right after the click must still be claimable by the
 // native staging script (with the per-WebView token), while page semantics,
 // caps, TTL, and origin gating stay intact. Offline, routed pages only.
@@ -95,7 +95,7 @@ const installCode = (h) =>
 
     // 2. Core bug: revoke immediately after "click"; fetch dies, claim lives.
     const url1 = await p.evaluate(() => {
-      const blob = new Blob(["halo blob 1.3.2"], { type: "text/plain" });
+      const blob = new Blob(["halo blob 1.3.3"], { type: "text/plain" });
       const u = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = u;
@@ -117,7 +117,7 @@ const installCode = (h) =>
       st: "blob",
       size: 15,
       type: "text/plain",
-      text: "halo blob 1.3.2",
+      text: "halo blob 1.3.3",
     });
 
     // 3. Token gate + unknown URL.
@@ -221,6 +221,32 @@ const installCode = (h) =>
       Date.now = window.__realNow;
     });
 
+    // An expired entry must not become eligible again on a late revoke.
+    const lateUrl = await p.evaluate(() => {
+      const u = URL.createObjectURL(new Blob(["lama"]));
+      const real = Date.now;
+      Date.now = () => real() + 11 * 60 * 1000;
+      URL.revokeObjectURL(u);
+      Date.now = real;
+      return u;
+    });
+    assert.equal((await claim(lateUrl)).st, "null");
+    // Simulate an idle document. Turn the clock back before querying so that
+    // only timer-driven eviction can make this assertion pass.
+    const idleUrl = await p.evaluate(() => {
+      const original = window.setTimeout, now = Date.now;
+      let timer;
+      window.setTimeout = (fn, ms) => { timer = {fn, ms}; return 0; };
+      const u = URL.createObjectURL(new Blob(["idle"]));
+      URL.revokeObjectURL(u);
+      window.setTimeout = original;
+      if (!timer || timer.ms !== 300000) throw Error("TTL revoke");
+      Date.now = () => now() + 301000;
+      timer.fn();
+      Date.now = now;
+      return u;
+    });
+    assert.equal((await claim(idleUrl)).st, "null");
     // 9. Foreign origin: hook refuses, page URL functions untouched.
     assert.equal(await load("example.com"), "origin");
     const foreign = await p.evaluate((slot) => {
@@ -234,7 +260,7 @@ const installCode = (h) =>
 
     assert.deepEqual(errors, [], "no page errors: " + errors.join("; "));
     console.log(
-      "PASS Ruang Muse 1.3.2 blob hook: revoke-surviving claim, token gate, " +
+      "PASS Ruang Muse 1.3.3 blob hook: revoke-surviving claim, token gate, " +
         "page semantics, size/entry/total caps, revoked TTL, origin gate",
     );
   } finally {

@@ -102,6 +102,10 @@ public final class Feature13JavaTest {
         expect(true, VersionCompare.isNewer("v1.3.1", "1.3"), "v1.3.1 > 1.3");
         expect(0, VersionCompare.compare("1.3.1", "v1.3.1"), "1.3.1 == v1.3.1");
         expect(false, VersionCompare.isNewer("1.3", "1.3.1"), "1.3 not newer than 1.3.1");
+        expect(true, VersionCompare.isNewer("v1.4.0", "1.3.6"), "v1.4.0 > 1.3.6");
+        expect(true, VersionCompare.isNewer("1.4.0", "1.3.5"), "1.4.0 > 1.3.5");
+        expect(0, VersionCompare.compare("1.4.0", "v1.4.0"), "1.4.0 == v1.4.0");
+        expect(false, VersionCompare.isNewer("1.3.6", "1.4.0"), "1.3.6 not newer than 1.4.0");
         expect(50, BackupPolicy.MAX_ACCOUNTS, "account cap aligned at 50");
         expect(true, VersionCompare.isNewer("v1.10.0", "1.9.9"), "1.10.0 > 1.9.9");
         expect(true, VersionCompare.isNewer("2.0", "1.99.99"), "2.0 > 1.99.99");
@@ -192,7 +196,16 @@ public final class Feature13JavaTest {
         System.out.println("PASS: VersionCompare, strict release URL allowlist (#9), slow-drip deadline (#10), and cooldown (#11)");
     }
 
-    private static void testDownloadPolicy() {
+    private static void testDownloadPolicy() throws IOException {
+        DownloadPolicy.requirePublished(1);
+        for (int count : new int[]{0, 2, -1}) {
+            expectThrowsWrapped(IOException.class, () -> {
+                try { DownloadPolicy.requirePublished(count); }
+                catch (IOException e) { throw new RuntimeExceptionWrapper(e); }
+            }, "MediaStore must publish exactly one file");
+        }
+        System.out.println("PASS: MediaStore publication count");
+
         // Scheme classification
         expect(DownloadPolicy.SchemeKind.HTTPS, DownloadPolicy.classifyScheme("https://muse.ai/files/report.pdf"), "https");
         expect(DownloadPolicy.SchemeKind.HTTP, DownloadPolicy.classifyScheme("http://files.example.com/a.zip"), "http");
@@ -706,11 +719,28 @@ public final class Feature13JavaTest {
         expect(2, ok.accounts.size(), "2 accounts validated");
         expect(1, ok.avatars.size(), "1 webp avatar validated");
 
-        // Export validation preserves valid rule flags for preview transparency
+        String indented = "  Cetak ABC\n    Baris kedua  ";
+        BackupPolicy.BackupPayload formatted = new BackupPolicy.BackupPayload(ok.settings, ok.accounts,
+            ok.watched, List.of(new BackupPolicy.SkillData("Tata letak", indented, 0, List.of(), 1)),
+            ok.avatars);
+        expect(indented, BackupPolicy.validate(BackupPolicy.validateForExport(formatted)).skills.get(0).text,
+            "preserve significant whitespace in skills");
+
+        // 1.3.3 removes automatic approvals, including on export.
         BackupPolicy.BackupPayload exportOk = BackupPolicy.validateForExport(
             validSamplePayload(safeAvatar, Collections.singletonMap(safeAvatar, sampleWebpBytes()))
         );
-        expect(true, exportOk.settings.rules.get("weather"), "export keeps valid rule flag");
+        expect(false, exportOk.settings.rules.get("weather"), "export resets rule flag");
+        String portableId = "aaaaaaaa-1111-2222-3333-444444444444";
+        BackupPolicy.AccountData first = new BackupPolicy.AccountData(1,"Tim","",1,"",portableId);
+        BackupPolicy.AccountData second = new BackupPolicy.AccountData(2,"Tim","",2,"",portableId);
+        expectValidationFails(new BackupPolicy.BackupPayload(ok.settings, List.of(first,second),
+            List.of(),List.of(),Map.of()),"duplicate portable ID");
+        BackupPolicy.BackupPayload single = new BackupPolicy.BackupPayload(ok.settings,
+            List.of(first),List.of(),List.of(),Map.of());
+        expect(portableId, BackupPolicy.validateForExport(single).accounts.get(0).backupId,
+            "portable ID preserved");
+        expect(false,BackupPolicy.isValidEmail("tim@kantor"),"email without a domain suffix");
 
         // Finding #21: Reject bidi/Cf chars in display/account/skill names & validate email format
         for (String badChar : new String[]{"\u202e", "\u202a", "\u2066", "\u2069", "\u200b", "\ufeff"}) {
@@ -794,7 +824,74 @@ public final class Feature13JavaTest {
             "reject skill text with NUL"
         );
 
-        System.out.println("PASS: BackupCrypto 600k/210k/password (#15), rules reset (#14), bidi & email (#21)");
+        // 1.4.0: Avatar color palette allowlist + combined legacy/GPT/Hydro backup compatibility
+        String combinedBackupId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+        for (String validColor : new String[]{"", "violet", "indigo", "plum", "slate", "teal", "rose"}) {
+            expect(true, BackupPolicy.isValidAvatarColor(validColor), "valid avatar color: " + validColor);
+            BackupPolicy.BackupPayload colored = BackupPolicy.validate(new BackupPolicy.BackupPayload(
+                ok.settings,
+                List.of(new BackupPolicy.AccountData(1, "Personal", "yons@example.com", 1, "", combinedBackupId, validColor)),
+                Collections.emptyList(), Collections.emptyList(), Collections.emptyMap()
+            ));
+            expect(validColor, colored.accounts.get(0).avatarColor, "avatarColor preserved: " + validColor);
+            expect(combinedBackupId, colored.accounts.get(0).backupId, "backupId preserved with avatarColor");
+        }
+        for (String badColor : new String[]{"neon", "#ff00ff", "violet ", "VIOLET", "<script>", "red"}) {
+            expect(false, BackupPolicy.isValidAvatarColor(badColor), "invalid avatar color rejected: " + badColor);
+            expectValidationFails(new BackupPolicy.BackupPayload(
+                ok.settings,
+                List.of(new BackupPolicy.AccountData(1, "Personal", "yons@example.com", 1, "", "", badColor)),
+                Collections.emptyList(), Collections.emptyList(), Collections.emptyMap()
+            ), "validate rejects invalid avatarColor: " + badColor);
+        }
+        // Legacy 1.3.2 backup JSON (no backupId, no avatarColor) parses & validates cleanly
+        MapObj legacy132Obj = mapObj(
+            "settings", mapObj("name", "Lama", "dark", false, "view", "grid", "panels", 2),
+            "accounts", listArr(mapObj("id", 1, "name", "Akun 132", "email", "lama@example.com", "pic", 2, "photo", "")),
+            "watched", listArr(1),
+            "skills", listArr()
+        );
+        BackupJson.ParsedPayload parsedLegacy132 = BackupJson.parsePayload(legacy132Obj, false, null, Base64.getDecoder()::decode);
+        BackupPolicy.BackupPayload validatedLegacy132 = BackupPolicy.validate(parsedLegacy132.payload);
+        expect("", validatedLegacy132.accounts.get(0).backupId, "legacy 1.3.2 backup defaults backupId to empty");
+        expect("", validatedLegacy132.accounts.get(0).avatarColor, "legacy 1.3.2 backup defaults avatarColor to empty");
+
+        // GPT-branch 1.3.6 backup JSON (has backupId, no avatarColor) parses & validates cleanly
+        MapObj gpt136Obj = mapObj(
+            "settings", mapObj("name", "GPT", "dark", false, "view", "grid", "panels", 2),
+            "accounts", listArr(mapObj("id", 1, "name", "Akun 136", "email", "gpt@example.com", "pic", 3, "photo", "", "backupId", combinedBackupId)),
+            "watched", listArr(1),
+            "skills", listArr()
+        );
+        BackupJson.ParsedPayload parsedGpt136 = BackupJson.parsePayload(gpt136Obj, false, null, Base64.getDecoder()::decode);
+        BackupPolicy.BackupPayload validatedGpt136 = BackupPolicy.validate(parsedGpt136.payload);
+        expect(combinedBackupId, validatedGpt136.accounts.get(0).backupId, "GPT 1.3.6 backup preserves backupId");
+        expect("", validatedGpt136.accounts.get(0).avatarColor, "GPT 1.3.6 backup defaults avatarColor to empty");
+
+        // Hydro-branch 1.3.5 / 1.4.0 backup JSON with avatarColor (with or without backupId) parses cleanly; non-string rejected
+        MapObj colored140Obj = mapObj(
+            "settings", mapObj("name", "Baru", "dark", true, "view", "list", "panels", 4),
+            "accounts", listArr(mapObj("id", 1, "name", "Akun Ungu", "email", "", "pic", 1, "photo", "", "backupId", combinedBackupId, "avatarColor", "plum")),
+            "watched", listArr(),
+            "skills", listArr()
+        );
+        BackupJson.ParsedPayload parsedColored = BackupJson.parsePayload(colored140Obj, false, null, Base64.getDecoder()::decode);
+        BackupPolicy.BackupPayload validatedColored = BackupPolicy.validate(parsedColored.payload);
+        expect("plum", validatedColored.accounts.get(0).avatarColor, "1.4.0 backup preserves avatarColor");
+        expect(combinedBackupId, validatedColored.accounts.get(0).backupId, "1.4.0 backup preserves backupId");
+
+        MapObj badColorTypeObj = mapObj(
+            "settings", mapObj("name", "X", "dark", false, "view", "grid", "panels", 2),
+            "accounts", listArr(mapObj("id", 1, "name", "Akun", "email", "", "pic", 1, "photo", "", "avatarColor", 123)),
+            "watched", listArr(),
+            "skills", listArr()
+        );
+        expectThrowsWrapped(BackupPolicy.ValidationException.class, () -> {
+            try { BackupJson.parsePayload(badColorTypeObj, false, null, Base64.getDecoder()::decode); }
+            catch (BackupPolicy.ValidationException e) { throw new RuntimeExceptionWrapper(e); }
+        }, "non-string avatarColor rejected");
+
+        System.out.println("PASS: BackupCrypto 600k/210k/password (#15), rules reset (#14), bidi & email (#21), 1.4.0 avatarColor + backupId & legacy backup");
     }
 
     public static void main(String[] args) throws Exception {

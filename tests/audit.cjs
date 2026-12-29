@@ -391,10 +391,10 @@ const template = `<!doctype html><meta charset="utf-8">
     const skill = await dashboard.evaluate(() => {
       const before = Ruang.read().length;
       const last = () =>
-        commands.findLast((c) => c.mode === "categories").enabled;
+        commands.filter(c => c.mode === "categories");
       if (last().length) throw new Error("Izin aktif saat aplikasi dimulai");
       go("approval");
-      document.querySelector("[data-act=auto]").click();
+      if (document.querySelector("[data-act=auto],[data-rule]")) throw Error("Auto Approve masih tersedia");
       const initial = last();
       writes.length = 0;
       editSkill(-1);
@@ -407,7 +407,7 @@ const template = `<!doctype html><meta charset="utf-8">
       const warning = document.querySelector("#notice").textContent;
       go("approval");
       Ruang.save = () => false;
-      document.querySelector("[data-act=auto]").click();
+      if (save()) throw Error("Data seharusnya gagal disimpan");
       return {
         before,
         initial,
@@ -419,7 +419,7 @@ const template = `<!doctype html><meta charset="utf-8">
         disableWarning: document.querySelector("#notice").textContent,
       };
     });
-    assert.deepEqual(skill.initial, ["weather"]);
+    assert.deepEqual(skill.initial, []);
     assert.deepEqual(skill.effective, []);
     assert(skill.before <= 2000000 && skill.after > 2000000);
     check(
@@ -430,31 +430,19 @@ const template = `<!doctype html><meta charset="utf-8">
     );
     await dashboard.reload();
     const after = await dashboard.evaluate(
-      () => commands.findLast((c) => c.mode === "categories").enabled,
+      () => commands.filter(c => c.mode === "categories"),
     );
     check(
       "06b",
       [],
       after,
-      "Kategori aktif setelah dinonaktifkan saat gagal simpan lalu dimuat ulang",
+      "Tidak ada perintah persetujuan otomatis setelah gagal simpan",
     );
-    // The failed edit must now roll back, so 06b already left the switch off.
-    // Explicitly establish an enabled starting state for the disable control.
-    await dashboard.evaluate(() => {
+    check("K6", false, await dashboard.evaluate(() => {
       go("approval");
-      if (!state.autoApprove) document.querySelector("[data-act=auto]").click();
-      if (!state.autoApprove) throw new Error("K6 tidak dapat diaktifkan");
-      document.querySelector("[data-act=auto]").click();
-    });
-    await dashboard.reload();
-    check(
-      "K6",
-      [],
-      await dashboard.evaluate(
-        () => commands.findLast((c) => c.mode === "categories").enabled,
-      ),
-      "Matikan Auto Approve saat ukuran data valid, lalu muat ulang",
-    );
+      return !!state.autoApprove || Object.values(state.rules).some(Boolean) ||
+        !!document.querySelector("[data-act=auto],[data-rule]");
+    }), "Aturan lama tidak bisa mengaktifkan persetujuan otomatis");
     assert.deepEqual(errors, []);
     assert.deepEqual(unhandled, []);
     const output = {

@@ -336,6 +336,16 @@ const callCode = (b, args) => {
     assert.equal(await install(bridge), "conflict");
     assert.equal(await act("inspect"), "blocked");
     assert.equal(await p.evaluate(() => window.getterHits), 0);
+    // Recheck real page state at bulk sleep time, including a draft added
+    // between the last poll and the dashboard command.
+    assert.equal(await load(), "ok");
+    assert.equal(await act("idleForSleep"),true);
+    await p.fill("textarea","Draf pribadi");
+    assert.equal(await act("idleForSleep"),false);
+    await p.fill("textarea","");
+    await p.evaluate(()=>{conversation.innerHTML='<p data-status="working">Proses</p>';});
+    assert.equal(await act("idleForSleep"),false);
+    assert.equal(await p.evaluate(()=>clicks),0);
     // Reload clean page for full functional fixture suite.
     assert.equal(await load(), "ok");
     await p.evaluate(
@@ -409,9 +419,9 @@ const callCode = (b, args) => {
     assert.equal((await snapshot()).completion, false);
     assert.equal((await snapshot(["math"])).state, "waiting");
     assert.equal(await p.evaluate(() => clicks), 0);
-    assert.deepEqual((await snapshot(all)).auto, ["weather"]);
+    assert.deepEqual((await snapshot(all)).auto, []);
     await snapshot(all);
-    assert.equal(await p.evaluate(() => clicks), 1);
+    assert.equal(await p.evaluate(() => clicks), 0);
     for (const [idx, x] of [
       "payment",
       "delete_data",
@@ -454,18 +464,38 @@ const callCode = (b, args) => {
         "</div>",
     );
     await snapshot(all);
-    assert.equal(await p.evaluate(() => clicks), 1);
+    assert.equal(await p.evaluate(() => clicks), 0);
     await setCards(
       card("get_current_time", "Check current time", "", "time") +
         card("calculate", "Calculate", "", "math"),
     );
-    assert.equal((await snapshot(all)).auto.length, 2);
-    assert.equal(await p.evaluate(() => clicks), 3);
+    assert.equal((await snapshot(all)).auto.length, 0);
+    assert.equal((await snapshot(all)).pending.length, 2);
+    assert.equal(await p.evaluate(() => clicks), 0);
     await setCards(
       '<div role="dialog"><button>Setujui</button><button>Tolak</button></div>',
     );
     assert.equal((await snapshot(all)).pending.length, 1);
     assert.equal(await prepare(), "approval");
+    assert.equal((await snapshot()).requests[0].ticket, undefined);
+    await setCards(card("check", "Periksa"));
+    assert.equal(await act("idleForSleep"),false);
+    assert.equal((await snapshot()).requests[0].label, "Approve");
+    const stale=(await snapshot()).requests[0].ticket;
+    assert.ok(stale);
+    await setCards(card("check", "Berubah"));
+    assert.equal(await act("decide",{ticket:stale,allow:true}),"changed");
+    assert.equal(await p.evaluate(()=>clicks),0);
+    const fresh=(await snapshot()).requests[0].ticket;
+    assert.equal(await act("decide",{ticket:fresh,allow:true}),"clicked");
+    assert.equal(await act("decide",{ticket:fresh,allow:true}),"changed");
+    assert.equal(await p.evaluate(()=>clicks),1);
+    await setCards(card("check","Periksa","<input type=password>"));
+    assert.equal((await snapshot()).requests[0].ticket,undefined);
+    await setCards(card("check","Tolak ini"));
+    const reject=(await snapshot()).requests[0].ticket;
+    assert.equal(await act("decide",{ticket:reject,allow:false}),"clicked");
+    assert.equal(await p.evaluate(()=>clicks),1);
     await setCards("");
     await p.evaluate(
       () =>
@@ -539,7 +569,7 @@ const callCode = (b, args) => {
         '<section class="border-gray-200"',
       ),
     );
-    assert.deepEqual((await snapshot(all)).auto, ["weather"]);
+    assert.deepEqual((await snapshot(all)).auto, []);
     await setCards(
       card("get_weather", "Check weather", "", "example").replace(
         "<section",

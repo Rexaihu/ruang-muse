@@ -132,6 +132,9 @@ const path = require("node:path");
     await action("view", "list");
     await action("sleepAll");
     await action("confirmSleep");
+    await count(".card .asleep", 1);
+    assert.equal(await p.evaluate(() => pendingCount()), 3);
+    await p.evaluate(() => state.accounts.slice(1).forEach(a => command("sleep",[a])));
     await count(".card .asleep", 4);
     assert.equal(await p.evaluate(() => pendingCount()), 0);
     assert.match(await p.locator('[data-task="3"]').innerText(), /Terakhir/);
@@ -201,17 +204,9 @@ const path = require("node:path");
     await menu("approval");
     await capture("approval");
     await count(".workbox .room-link", 2);
-    assert.equal(
-      await p
-        .getByRole("switch", { name: "Auto Approve" })
-        .getAttribute("aria-checked"),
-      "false",
-    );
-    await action("auto");
-    await click('[data-rule="weather"]');
-    assert.deepEqual(await p.evaluate(() => sent.at(-1).enabled), ["weather"]);
-    await action("auto");
-    assert.deepEqual(await p.evaluate(() => sent.at(-1).enabled), []);
+    await count("[data-act=auto],[data-rule]", 0);
+    assert.match(await p.locator("#content").innerText(), /Persetujuan manual/);
+    assert.equal(await p.evaluate(() => sent.some(c => c.mode === "categories")), false);
     await p.evaluate(() =>
       hubEvent({
         kind: "snapshot",
@@ -230,18 +225,19 @@ const path = require("node:path");
     await action("today");
     await count(".event", 1);
     await menu("stats");
-    await count(".chart", 4);
-    await count(".bars svg", 28);
+    await count(".chart", 5);
+    await count(".bars svg", 35);
     assert.equal(await p.locator(".totals strong").innerText(), "4");
     await capture("stats");
     await p.selectOption("#statsOwner", "1");
-    await count(".bars svg", 7);
+    await count(".bars svg", 14);
     await menu("broadcast");
     await p.fill("#broadcastText", "Tinjau lampiran");
     await click("[data-all]");
+    await p.evaluate(() => hubEvent({kind: "reading", requestId:"doc1"}));
     await p.evaluate(() =>
       hubEvent({
-        kind: "files",
+        kind: "files", requestId:"doc1",
         names: ["data.pdf", "foto.png"],
         token: "selected",
       }),
@@ -540,12 +536,9 @@ const path = require("node:path");
     await p.evaluate(() => {
       Ruang.save = () => false;
     });
-    await action("auto");
-    assert.deepEqual(await p.evaluate(() => sent.at(-1).enabled), []);
-    assert.equal(
-      await p.locator("[data-act=auto]").getAttribute("aria-checked"),
-      "false",
-    );
+    assert.equal(await p.evaluate(() => save()), false);
+    await count("[data-act=auto],[data-rule]", 0);
+    assert.equal(await p.evaluate(() => sent.some(c => c.mode === "categories")), false);
     assert.deepEqual(errors, []);
     console.log(
       "PASS sky, grid/list badges, sleep/wake all, photo, diagnostics, notification deduplication, retry, history, screenshot switch, persistence, failed save, dashboard, 4 profiles, sleep, wake, monitor, skills, delete, reload, search, layout",

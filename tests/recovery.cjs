@@ -172,6 +172,7 @@ const assets = path.resolve(__dirname, "../app/src/main/assets");
       el.dispatchEvent(new Event("input", { bubbles: true }));
       el.focus();
       el.setSelectionRange(3, 5);
+      hubEvent({kind:"reading"});
       hubEvent({ kind: "files", names: ["a.txt"], token: "old" });
       const result = [
         document.activeElement === el,
@@ -264,14 +265,10 @@ const assets = path.resolve(__dirname, "../app/src/main/assets");
           return true;
         };
         go("approval");
-        document.querySelector("[data-act=auto]").click();
-        if (!grant || JSON.parse(disk).autoApprove !== false) return false;
+        if (!save() || grant || JSON.parse(disk).autoApprove !== false) return false;
         Ruang.save = () => false;
-        document.querySelector("[data-act=auto]").click();
-        return (
-          !grant &&
-          cmds.findLast((c) => c.mode === "categories").enabled.length === 0
-        );
+        return !document.querySelector("[data-act=auto],[data-rule]") &&
+          !cmds.some(c => c.mode === "categories") && !save();
       }),
     );
     assert(

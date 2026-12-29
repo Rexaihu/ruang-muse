@@ -63,6 +63,11 @@ const assets = path.resolve(__dirname, "../app/src/main/assets");
           localStorage.setItem("config", s);
           return true;
         },
+        replaceConfig: (s) => {
+          localStorage.setItem("config", s);
+          localStorage.removeItem("work");
+          return true;
+        },
         saveRemoving: (s) => {
           localStorage.setItem("config", s);
           return true;
@@ -79,11 +84,11 @@ const assets = path.resolve(__dirname, "../app/src/main/assets");
 
     await p.goto("https://appassets.androidplatform.net/index.html");
 
-    // 1. Version fallback must be 1.3.2 and UI states effective 5 MB cap + login-session warning
-    assert.equal(await p.evaluate(() => appVersion), "1.3.2");
+    // 1. Version fallback must be 1.4.0 and UI states effective 5 MB cap + login-session warning
+    assert.equal(await p.evaluate(() => appVersion), "1.4.0");
     await p.evaluate(() => go("settings"));
     const settingsText = await p.locator("#content").innerText();
-    assert.match(settingsText, /Ruang Muse 1\.3\.2/);
+    assert.match(settingsText, /Ruang Muse 1\.4\.0/);
     assert.match(settingsText, /Sesi login dan cookie tidak ikut ter-backup/i);
     assert.match(settingsText, /5 MB/);
 
@@ -305,6 +310,11 @@ const assets = path.resolve(__dirname, "../app/src/main/assets");
     assert.equal(expCmd.password, "rahasia12345");
     assert.equal(expCmd.payload.settings.autoApprove, false);
     assert.equal(expCmd.payload.accounts.length, 1);
+    assert.deepEqual(expCmd.payload.settings.rules, {time:false,weather:false,math:false});
+    assert.equal("key" in expCmd.payload.accounts[0], false);
+    const local = await p.evaluate(() => JSON.parse(Ruang.read()).accounts[0]);
+    assert.ok(local.backupId && local.backupId !== local.key);
+    assert.equal(expCmd.payload.accounts[0].backupId, local.backupId);
     assert.deepEqual(expCmd.meta, {
       droppedAccounts: 0,
       droppedSkills: 0,
@@ -320,6 +330,11 @@ const assets = path.resolve(__dirname, "../app/src/main/assets");
       cmds.findLast((c) => c.mode === "exportBackup"),
     );
     assert.equal(plainCmd.password, "");
+    assert.equal(plainCmd.payload.accounts[0].backupId, local.backupId);
+    await p.locator('[data-act="backupExport"]').click();
+    await p.fill('#backupExportForm [name="password"]', "contoh-batal");
+    await p.locator('#backupExportForm [data-act="close"]').click();
+    await p.waitForFunction(() => !document.querySelector("#backupExportForm [name=password]").value);
 
     // 5. Encrypted import flow + preview content (#14: Skill, email, settings, rules shown)
     await p.locator('[data-act="backupImport"]').click();
@@ -332,6 +347,7 @@ const assets = path.resolve(__dirname, "../app/src/main/assets");
     );
     await p.fill('#backupDecryptForm [name="password"]', "salah");
     await p.locator("#backupDecryptForm button.primary").click();
+    assert.equal(await p.inputValue("#backupDecryptForm [name=password]"), "");
     assert.deepEqual(
       await p.evaluate(() => cmds.at(-1)),
       { mode: "decryptBackup", importId: "imp-1", password: "salah" },
@@ -401,7 +417,7 @@ const assets = path.resolve(__dirname, "../app/src/main/assets");
     const existingKey = await p.evaluate(() => {
       state.autoApprove = true;
       state.rules = { weather: true, time: true, math: false };
-      Ruang.setAutoSession(true);
+      // The removed activation API cannot be reached from the dashboard.
       cmds.length = 0;
       return state.accounts[0].key;
     });
@@ -440,6 +456,7 @@ const assets = path.resolve(__dirname, "../app/src/main/assets");
               {
                 id: 12,
                 name: "Tanpa Email",
+                backupId: "bbbbbbbb-2222-3333-4444-555555555555",
                 email: "",
                 pic: 2,
                 photo: kOrig,
@@ -482,12 +499,12 @@ const assets = path.resolve(__dirname, "../app/src/main/assets");
     assert.equal(afterMerge.autoApprove, false);
     assert.deepEqual(afterMerge.rules, { time: false, weather: false, math: false });
     assert.equal(afterMerge.autoGrant, false);
-    assert.deepEqual(afterMerge.lastCategories, []);
+    assert.equal(afterMerge.lastCategories, undefined);
     // Skipped account's mapped avatar MUST be dropped as orphan (#16), kept avatar MUST NOT be dropped
     assert.deepEqual(afterMerge.droppedAvatars, [skippedAvatarMapped]);
     assert.equal(afterMerge.hasSkill, true);
 
-    // Re-importing the exact same backup in merge mode MUST dedupe empty-email account (name+photo) (#16)
+    // Re-importing the exact same backup in merge mode MUST dedupe empty-email account (stable backup ID) (#16)
     // and drop its newly re-encoded orphan avatar without duplicating the account or modifying watched!
     await p.evaluate(() => {
       cmds.length = 0;
@@ -513,6 +530,7 @@ const assets = path.resolve(__dirname, "../app/src/main/assets");
               {
                 id: 12,
                 name: "Tanpa Email",
+                backupId: "bbbbbbbb-2222-3333-4444-555555555555",
                 email: "",
                 pic: 2,
                 photo: kOrig,
@@ -540,7 +558,7 @@ const assets = path.resolve(__dirname, "../app/src/main/assets");
     const prevKeys = await p.evaluate(() => {
       state.autoApprove = true;
       state.rules = { time: true, weather: true, math: true };
-      Ruang.setAutoSession(true);
+      // The removed activation API cannot be reached from the dashboard.
       cmds.length = 0;
       return state.accounts.map((a) => a.key);
     });
@@ -563,7 +581,7 @@ const assets = path.resolve(__dirname, "../app/src/main/assets");
     await p.locator("#backupPreviewForm button.primary").click();
     assert.match(
       await p.locator("dialog h2").innerText(),
-      /Ganti semua data lokal/i,
+      /Ganti profil dan pengaturan/i,
     );
     assert.equal(
       await p.evaluate(() => cmds.some((c) => c.mode === "cancelBackup")),
@@ -737,7 +755,7 @@ const assets = path.resolve(__dirname, "../app/src/main/assets");
     assert.deepEqual(errors, []);
     assert.deepEqual(unhandled, []);
     console.log(
-      "PASS Ruang Muse 1.3.1 + Audit Fixes: version 1.3.1, backup schema (bidi/email/rules reset), export stats & 10-char password, rich preview, orphan avatar cleanup, empty-email dedupe, merge watched idMap, replace flow, update checker UI & 30s timeout, offline isolation",
+      "PASS Ruang Muse 1.4.0 + Audit Fixes: version 1.4.0, backup schema (bidi/email/rules reset), export stats & 10-char password, rich preview, orphan avatar cleanup, empty-email dedupe, merge watched idMap, replace flow, update checker UI & 30s timeout, offline isolation",
     );
   } finally {
     await browser.close();
