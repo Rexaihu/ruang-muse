@@ -86,7 +86,7 @@ input:focus,
 select:focus-visible,
 .filter:focus-within,
 .avatars label:focus-within {
-  outline: 3px solid #8c72ff66;
+  outline: 3px solid var(--purple);
   outline-offset: 2px;
 }
 svg,
@@ -175,11 +175,11 @@ select,
   color: white;
   background: var(--accent);
   box-shadow:
-    0 2px 4px #4820c821,
+    0 2px 4px #12142021,
     inset 0 1px 1px #ffffff35;
 }
 .primary:hover {
-  background: #5532da;
+  background: var(--accent);
 }
 .border,
 .filter,
@@ -621,7 +621,7 @@ article,
   height: 37px;
 }
 .add-card {
-  border: 1.5px dashed #cdc9ed;
+  border: 1.5px dashed var(--purple);
   background: color-mix(in srgb, var(--soft) 24%, transparent);
   box-shadow: none;
   flex-direction: column;
@@ -631,7 +631,7 @@ article,
   min-height: 160px;
 }
 .dark .add-card {
-  border-color: #494166;
+  border-color: var(--purple);
 }
 .add-card:hover {
   border-color: var(--purple);

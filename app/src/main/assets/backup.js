@@ -78,28 +78,27 @@ function buildExportPayloadWithStats(st) {
     droppedWatched: 0,
     truncatedFields: 0,
   };
-  const clip = (val, max) => {
-    const trimmed = asString(val).trim();
+  const clip = (val, max, keepSpaces = false) => {
+    const trimmed = keepSpaces ? asString(val) : asString(val).trim();
     if (trimmed.length > max) {
       stats.truncatedFields++;
       return trimmed.slice(0, max);
     }
     return trimmed;
   };
-  const rules = {};
-  for (const key of BACKUP_LIMITS.allowedRules) {
-    if (typeof st.rules?.[key] === "boolean") rules[key] = st.rules[key];
-  }
+  const rules = emptyResetRules();
   const rawAccounts = Array.isArray(st.accounts) ? st.accounts : [];
   if (rawAccounts.length > BACKUP_LIMITS.maxAccounts) {
     stats.droppedAccounts = rawAccounts.length - BACKUP_LIMITS.maxAccounts;
   }
   const accounts = rawAccounts.slice(0, BACKUP_LIMITS.maxAccounts).map((a) => ({
     id: a.id,
+    backupId: validBackupId(a.backupId) && a.backupId !== a.key ? a.backupId : "",
     name: clip(a.name, BACKUP_LIMITS.maxAccountName),
     email: clip(a.email, BACKUP_LIMITS.maxAccountEmail),
     pic: Number.isInteger(a.pic) && a.pic >= 1 && a.pic <= 6 ? a.pic : 1,
     photo: isSafeAvatarName(a.photo) ? a.photo : "",
+    avatarColor: validAvatarColor(a.avatarColor),
   }));
   const validIds = new Set(accounts.map((a) => a.id));
   const rawWatched = (Array.isArray(st.watched) ? st.watched : []).filter(
@@ -121,7 +120,7 @@ function buildExportPayloadWithStats(st) {
       : [];
     return {
       name: clip(s.name, BACKUP_LIMITS.maxSkillName),
-      text: clip(s.text, BACKUP_LIMITS.maxSkillText),
+      text: clip(s.text, BACKUP_LIMITS.maxSkillText, true),
       from,
       links,
       revision:
@@ -174,6 +173,7 @@ function validateBackupPayloadJS(raw) {
 
   const accounts = [];
   const accountIds = new Set();
+  const backupIds = new Set();
   const emails = new Set();
   for (let i = 0; i < raw.accounts.length; i++) {
     const a = raw.accounts[i];
@@ -238,7 +238,32 @@ function validateBackupPayloadJS(raw) {
     if (rawPhoto !== "" && !isSafeAvatarName(rawPhoto)) {
       return { ok: false, error: "Nama berkas avatar tidak aman ditolak." };
     }
-    accounts.push({ id: a.id, name, email, pic: a.pic, photo: rawPhoto });
+    const backupId = a.backupId ?? "";
+    if (backupId !== "" && (!validBackupId(backupId) || backupIds.has(backupId)))
+      return { ok: false, error: "ID profil backup tidak valid atau duplikat." };
+    if (backupId) backupIds.add(backupId);
+    const rawAvatarColor = a.avatarColor == null ? "" : a.avatarColor;
+    if (typeof rawAvatarColor !== "string") {
+      return {
+        ok: false,
+        error: "Warna avatar akun ke-" + (i + 1) + " tidak valid.",
+      };
+    }
+    if (rawAvatarColor !== "" && !AVATAR_COLOR_SET.has(rawAvatarColor)) {
+      return {
+        ok: false,
+        error: "Pilihan warna avatar akun ke-" + (i + 1) + " tidak dikenali.",
+      };
+    }
+    accounts.push({
+      id: a.id,
+      name,
+      email,
+      pic: a.pic,
+      photo: rawPhoto,
+      backupId,
+      avatarColor: rawAvatarColor,
+    });
   }
 
   const watched = [];
@@ -311,8 +336,8 @@ function validateBackupPayloadJS(raw) {
           error: "Isi Skill ke-" + (i + 1) + " tidak valid.",
         };
       }
-      const text = s.text.trim();
-      if (!text || text.length > BACKUP_LIMITS.maxSkillText) {
+      const text = s.text;
+      if (!text.trim() || text.length > BACKUP_LIMITS.maxSkillText) {
         return {
           ok: false,
           error:
@@ -430,10 +455,6 @@ function validateBackupPayloadJS(raw) {
   };
 }
 
-function noEmailDedupeKey(name, photo) {
-  return asString(name).trim().toLowerCase() + "\0" + (photo ? "photo" : "none");
-}
-
 function collectOrphanAvatars(safeMap, accounts) {
   const used = new Set(
     accounts.map((a) => a.photo).filter(isSafeAvatarName),
@@ -477,10 +498,12 @@ function applyBackupPlan(
       accounts.push({
         id: newId,
         key: uuidFn(),
+        backupId: a.backupId || crypto.randomUUID(),
         name: a.name,
         email: a.email,
         pic: a.pic,
         photo: resolvePhoto(a.photo),
+        avatarColor: validAvatarColor(a.avatarColor),
         time: now,
         active: false,
       });
@@ -493,7 +516,7 @@ function applyBackupPlan(
       name: s.name,
       text: s.text,
       from: s.from ? idMap.get(s.from) || 0 : 0,
-      links: s.links.map((id) => idMap.get(id)).filter(Boolean),
+      links: [...new Set(s.links.map((id) => idMap.get(id)))].filter((id) => id && id !== idMap.get(s.from)),
       revision: s.revision,
     }));
     const removedKeys = (currentState.accounts || []).map((a) => a.key);
@@ -511,6 +534,7 @@ function applyBackupPlan(
         panels: payload.settings.panels,
         notifyDone: payload.settings.notifyDone,
         snippets: payload.settings.snippets,
+        snippetSince: payload.settings.snippets ? now : 0,
         autoApprove: false,
         rules: emptyResetRules(),
         accounts,
@@ -527,18 +551,14 @@ function applyBackupPlan(
     };
   }
 
-  // Merge mode: preserve existing accounts/sessions, dedupe by email or (name+photo) for empty-email accounts.
+  // Never infer identity from a display name, avatar, or numeric ID.
   const existingAccounts = (currentState.accounts || []).map((a) => ({ ...a }));
   const existingByEmail = new Map();
-  const existingNoEmail = new Map();
+  const existingById = new Map();
   for (const a of existingAccounts) {
-    const emailLower = asString(a.email).trim().toLowerCase();
-    if (emailLower) {
-      if (!existingByEmail.has(emailLower)) existingByEmail.set(emailLower, a);
-    } else {
-      const k = noEmailDedupeKey(a.name, isSafeAvatarName(a.photo) ? a.photo : "");
-      if (!existingNoEmail.has(k)) existingNoEmail.set(k, a);
-    }
+    const email = asString(a.email).trim().toLowerCase();
+    if (email) existingByEmail.set(email, a);
+    if (a.backupId) existingById.set(a.backupId, a);
   }
   let nextId = existingAccounts.reduce(
     (m, a) => Math.max(m, a.id + 1),
@@ -551,21 +571,18 @@ function applyBackupPlan(
 
   for (const a of payload.accounts) {
     const emailLower = a.email.toLowerCase();
-    if (emailLower) {
-      const match = existingByEmail.get(emailLower);
-      if (match) {
-        idMap.set(a.id, match.id);
-        skippedAccounts++;
-        continue;
+    const byEmail = emailLower && existingByEmail.get(emailLower);
+    const byId = a.backupId && existingById.get(a.backupId);
+    const match = byId || byEmail;
+    if (match) {
+      if ((byId && byEmail && byId !== byEmail) ||
+          (byId && emailLower && byId.email && byId.email.toLowerCase() !== emailLower) ||
+          [...idMap.values()].includes(match.id)) {
+        return { ok: false, error: "Identitas profil bertentangan. Periksa email dan data backup sebelum menggabungkan." };
       }
-    } else {
-      const k = noEmailDedupeKey(a.name, a.photo);
-      const match = existingNoEmail.get(k);
-      if (match) {
-        idMap.set(a.id, match.id);
-        skippedAccounts++;
-        continue;
-      }
+      idMap.set(a.id, match.id);
+      skippedAccounts++;
+      continue;
     }
     if (accounts.length >= BACKUP_LIMITS.maxAccounts) {
       return {
@@ -581,16 +598,18 @@ function applyBackupPlan(
     const created = {
       id: newId,
       key: uuidFn(),
+      backupId: a.backupId || crypto.randomUUID(),
       name: a.name,
       email: a.email,
       pic: a.pic,
       photo: resolvedPhoto,
+      avatarColor: validAvatarColor(a.avatarColor),
       time: now,
       active: false,
     };
     idMap.set(a.id, newId);
     if (emailLower) existingByEmail.set(emailLower, created);
-    else existingNoEmail.set(noEmailDedupeKey(a.name, resolvedPhoto || a.photo), created);
+    existingById.set(created.backupId, created);
     accounts.push(created);
     addedAccounts++;
   }
@@ -619,7 +638,7 @@ function applyBackupPlan(
       name: s.name,
       text: s.text,
       from: s.from ? idMap.get(s.from) || 0 : 0,
-      links: s.links.map((id) => idMap.get(id)).filter(Boolean),
+      links: [...new Set(s.links.map((id) => idMap.get(id)))].filter((id) => id && id !== idMap.get(s.from)),
       revision: s.revision,
     });
     addedSkills++;
@@ -713,6 +732,16 @@ function updateSettingsSection() {
 }
 
 function showExportDialog() {
+  const invalid = state.accounts.find(a => a.email && !isValidEmailJS(a.email));
+  if (invalid) {
+    showDialog(
+      "Periksa email sebelum ekspor",
+      "<p>Perbaiki atau kosongkan label email untuk profil " + invalid.id +
+      " (" + escapeText(invalid.name) + "), lalu pilih Ekspor Backup lagi.</p>" +
+      btn("edit", "", "Edit akun", "primary", invalid.id),
+    );
+    return;
+  }
   showDialog(
     "Ekspor Backup",
     `<form id="backupExportForm">
@@ -832,8 +861,8 @@ function showPreviewDialog(ev) {
       <small class="backup-warn"><b>Sesi login dan cookie tidak ikut ter-backup.</b> Setelah dipulihkan, login ulang di tiap akun Muse. <b>Auto Approve dan semua aturannya hasil impor selalu mati.</b></small>
       <fieldset class="backup-modes">
         <legend>Cara memulihkan</legend>
-        <label class="backup-mode"><input type="radio" name="strategy" value="merge" checked><span><b>Gabung dengan data saat ini</b><small>Akun dan sesi login yang sudah ada di perangkat tetap utuh. Akun baru dari backup ditambahkan (duplikat dilewati).</small></span></label>
-        <label class="backup-mode"><input type="radio" name="strategy" value="replace"><span><b>Ganti semua data lokal</b><small>Menghapus daftar akun, pengaturan, dan Skill saat ini di perangkat, lalu menggantinya dengan isi backup. Memerlukan konfirmasi native.</small></span></label>
+        <label class="backup-mode"><input type="radio" name="strategy" value="merge" checked><span><b>Gabung dengan data saat ini</b><small>Akun dan sesi login yang sudah ada di perangkat tetap utuh. Profil dicocokkan berdasarkan ID backup atau email. Profil tanpa email dari berkas lama yang berbeda dapat ditambahkan sebagai profil baru.</small></span></label>
+        <label class="backup-mode"><input type="radio" name="strategy" value="replace"><span><b>Ganti profil dan pengaturan</b><small>Menghapus daftar akun, pengaturan, dan Skill saat ini di perangkat, lalu menggantinya dengan isi backup. Stok Konten tetap tersimpan. Android akan meminta konfirmasi.</small></span></label>
       </fieldset>
       <small class="error" role="alert"></small>
       <div class="row confirm">${btn("backupCancel", "", "Batal", "border")}<button class="primary">Lanjutkan</button></div>
@@ -844,10 +873,10 @@ function showPreviewDialog(ev) {
 function showReplaceConfirmDialog(importId) {
   backupSession = { kind: "confirmReplace", importId };
   showDialog(
-    "Ganti semua data lokal?",
+    "Ganti profil dan pengaturan?",
     `<form id="backupReplaceConfirmForm" data-import-id="${escapeText(importId)}">
-      <p>Semua akun, pengaturan, dan Skill yang saat ini ada di perangkat akan diganti dengan isi berkas backup. Sesi aktif akan ditutup dan profil lokal lama akan dijadwalkan untuk dihapus setelah konfirmasi native.</p>
-      <p>Setelah pulihkan, kamu tetap harus login ulang di tiap akun Muse, dan Auto Approve serta semua aturannya dipastikan mati.</p>
+      <p>Semua akun, pengaturan, dan Skill yang saat ini ada di perangkat akan diganti dengan isi berkas backup. Riwayat lokal akan dihapus dan semua ruang lama ditutup. Penghapusan data login lama memerlukan konfirmasi terpisah.</p>
+      <p>Setelah pemulihan, login ulang ke tiap akun Muse. Semua permintaan izin perlu ditinjau sendiri.</p>
       <div class="row confirm">${btn("backupCancel", "", "Batal", "border")}<button class="red">Ya, Ganti Semua</button></div>
     </form>`,
   );
@@ -869,7 +898,7 @@ function applyCommittedBackup(ev) {
   state.autoApprove = false;
   state.rules = emptyResetRules();
   recovery = false;
-  if (!save()) {
+  if (!save("", ev.mode === "replace")) {
     Object.assign(state, JSON.parse(prevState));
     recovery = prevRecovery;
     for (const f of Object.values(ev.avatarMap || {})) {
@@ -886,20 +915,31 @@ function applyCommittedBackup(ev) {
 
   problem("restore", "");
   if (state.accounts.length <= MAX_ACCOUNTS) problem("accountLimit", "");
-  if (Ruang.setAutoSession) Ruang.setAutoSession(false);
-  native({ mode: "categories", enabled: [] });
-
   if (ev.mode === "replace") {
+    cancelReview();
+    skillOwner = statsOwner = focusRoom = logFilter.owner = 0;
+    roomStatus.clear();
+    startQueue.clear();
+    requests.clear();
     pending.clear();
+    privateRuns.clear();
     liveTasks.clear();
     diagnoses.clear();
     notified.clear();
+    quotaLive.clear();
     draft = { text: "", recipients: [], token: "", files: [] };
-    native({ mode: "clearFiles" });
+    cancelFileSelection();
     updatePending();
-    Object.assign(work, { events: [], last: {}, sessions: {}, batches: [] });
+    Object.assign(work, {
+      events: [],
+      last: {},
+      sessions: {},
+      batches: [],
+      quotas: {},
+    });
     batches = [];
-    stored(true);
+    problem("recoverLog", "");
+    problem("work", "");
     native({
       mode: "replaceProfiles",
       keys: plan.removedKeys,
@@ -919,7 +959,7 @@ function applyCommittedBackup(ev) {
       skipped +
       ", " +
       plan.addedSkills +
-      " Skill. Login ulang tiap akun; Auto Approve & aturan direset mati.",
+      " Skill. Login ulang untuk profil baru. Semua persetujuan dilakukan manual.",
   );
 }
 
@@ -1006,7 +1046,26 @@ function backupAndUpdateSubmit(form, data) {
         "Masukkan kata sandi enkripsi atau centang konfirmasi penyimpanan tanpa kata sandi.";
       return true;
     }
+    // Migrate old profiles once. Session keys are never used as backup IDs.
+    const migrated = new Map();
+    for (const a of state.accounts) {
+      if (!validBackupId(a.backupId) || a.backupId === a.key) {
+        migrated.set(a, a.backupId);
+        a.backupId = crypto.randomUUID();
+      }
+    }
+    if (migrated.size && !save()) {
+      for (const [a, prior] of migrated) a.backupId = prior;
+      err.textContent = "Gagal menyimpan ID backup. Coba lagi setelah penyimpanan tersedia.";
+      return true;
+    }
     const { payload, stats } = buildExportPayloadWithStats(state);
+    const check = validateBackupPayloadJS(payload);
+    if (!check.ok) {
+      err.textContent = check.error + " Perbaiki data lokal sebelum mengekspor.";
+      return true;
+    }
+    form.reset();
     dialog.close();
     notice(
       password
@@ -1031,6 +1090,7 @@ function backupAndUpdateSubmit(form, data) {
     }
     err.textContent = "Membuka enkripsi…";
     form.querySelector("button.primary").disabled = true;
+    form.reset();
     native({ mode: "decryptBackup", importId, password });
     return true;
   }
@@ -1124,6 +1184,8 @@ function handleFeature13Event(event) {
 }
 
 dialog.addEventListener("close", () => {
+  if (dialog.open) return;
+  for (const field of dialog.querySelectorAll("input[type=password]")) field.value = "";
   if (backupSession) {
     backupSession = null;
     native({ mode: "cancelBackup" });

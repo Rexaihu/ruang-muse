@@ -1,296 +1,229 @@
-// The sky follows device time. Draw at physical resolution, keeping the sun
-// round even when the available area changes with the account name.
-const skies = [
-  // hour, background, sky, horizon, distant peaks, ridge, near forest
-  [0, "171c42", "202d63", "766ba3", "484579", "2c315f", "101a38"],
-  [4.6, "171c42", "253067", "987cae", "514e87", "31356c", "141939"],
-  [5, "ffeada", "f8b695", "ffeeb1", "df98a0", "a26887", "463957"],
-  [7, "fff1d8", "ffce99", "fff2b9", "e3a184", "91688a", "3a395e"],
-  [10, "e6f2ff", "99cff8", "ffedce", "a4b4de", "617ab0", "293d6d"],
-  [12, "e0f1ff", "75bdf4", "d3f5ff", "90bde1", "527db3", "203d68"],
-  [14.8, "e8f0ff", "95c7ff", "fff1cf", "a4b4df", "7479b2", "33345f"],
-  [16, "ffebdc", "ffab8c", "ffda9a", "db8b89", "995379", "482e52"],
-  [17.8, "ffdfdb", "ed8693", "ffc16e", "bc687f", "78477a", "33284d"],
-  [18, "26244f", "4c407d", "dc8c9a", "81568c", "463568", "1f1f46"],
-  [20, "171c42", "202d63", "766ba3", "484579", "2c315f", "101a38"],
-  [24, "171c42", "202d63", "766ba3", "484579", "2c315f", "101a38"],
+// Continuous local-time palette: text backdrop, open sky, horizon, night tint, warmth.
+const skyKeys = [
+  [0,"#101B39","#1C3561","#6378A0",1,0],
+  [4.5,"#19234A","#39366C","#D98B98",.88,.2],
+  [5,"#DBC3DB","#BC8AB0","#FFB477",.42,.6],
+  [6,"#FFF0DC","#FFB59B","#FFE5A0",.12,1],
+  [8,"#FFF3E0","#97CBFF","#FFF1C2",0,.3],
+  [12,"#E1F1FF","#65B6F8","#D3F6FF",0,0],
+  [15,"#EAF3FF","#8AC2FB","#FFF2CB",0,.1],
+  [16.5,"#FFEBD9","#FFAD92","#FFD47B",.06,.6],
+  [17.6,"#FFDEDA","#E5818F","#FFB756",.18,1],
+  [18,"#A289AE","#975883","#F59469",.55,.64],
+  [19,"#1D2146","#353672","#906599",.94,.1],
+  [21,"#101B39","#1C3561","#6378A0",1,0],
+  [24,"#101B39","#1C3561","#6378A0",1,0]
 ];
-function mixSky(a, b, t) {
-  return [0, 2, 4]
-    .map((i) =>
-      Math.round(
-        parseInt(a.slice(i, i + 2), 16) * (1 - t) +
-          parseInt(b.slice(i, i + 2), 16) * t,
-      )
-        .toString(16)
-        .padStart(2, "0"),
-    )
-    .join("");
+function skyColors(t){
+  const i=skyKeys.findIndex(k=>k[0]>t), a=skyKeys[i-1], b=skyKeys[i];
+  const u=(t-a[0])/(b[0]-a[0]);
+  return a.map((v,j)=>typeof v==="string"?mixRGB(rgbOf(v),rgbOf(b[j]),u):v+(b[j]-v)*u);
 }
-function paintSky(now = new Date()) {
-  const canvas = $("#sky");
-  if (!canvas) return;
-  const hero = canvas.parentElement,
-    w = canvas.clientWidth,
-    h = canvas.clientHeight;
-  if (!w || !h) return;
-  const small = matchMedia("(max-width:700px)").matches;
-  const t = now.getHours() + now.getMinutes() / 60;
-  const night = t < 5 || t >= 18;
-  const greeting = night
-    ? "malam"
-    : t < 11
-      ? "pagi"
-      : t < 15
-        ? "siang"
-        : "sore";
-  hero.dataset.period = greeting;
-  hero.querySelector("h1").textContent =
-    "Selamat " +
-    greeting +
-    (state.name ? ", " + state.name.split(" ")[0] : "") +
-    "!";
-  hero.querySelector("time").textContent = now.toLocaleDateString("id-ID", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  });
-  const i = skies.findIndex((s) => s[0] > t),
-    a = skies[i - 1],
-    b = skies[i];
-  const [base, sky, horizon, peak, ridge, forest] = a
-    .slice(1)
-    .map((c, j) => mixSky(c, b[j + 1], (t - a[0]) / (b[0] - a[0])));
-  const channel = (i) => {
-    const v = parseInt(base.slice(i, i + 2), 16) / 255;
-    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-  };
-  const luminance =
-    0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4);
-  hero.classList.toggle("dusk", luminance < 0.18);
-  hero.classList.toggle("twilight", luminance >= 0.1 && luminance < 0.45);
-  const scale = Math.min(2, devicePixelRatio || 1);
-  canvas.width = w * scale;
-  canvas.height = h * scale;
-  const c = canvas.getContext("2d");
-  c.scale(scale, scale);
-  const height = small
-    ? Math.min(
-        140,
-        h * 0.46,
-        h -
-          hero.querySelector(".row").offsetTop -
-          hero.querySelector(".row").offsetHeight +
-          9,
-      )
-    : h;
-  const width = small ? w : Math.min(w * 0.57, h * 3);
-  c.translate(w - width, h - height);
-  c.scale(height / 160, height / 160);
-  const W = (width * 160) / height;
-  let seed = 1729;
-  const random = () =>
-    (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
-  function path(color, points, stroke = 0) {
-    c.beginPath();
-    points.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
-    if (stroke) {
-      c.lineWidth = stroke;
-      c.strokeStyle = color;
-      c.stroke();
-    } else {
-      c.fillStyle = color;
-      c.fill();
+const landscape=new Image();
+const terrainLayer=document.createElement("canvas");
+const reducedSky=matchMedia("(prefers-reduced-motion: reduce)");
+let skyTimer, skyFrame, skyNode, skyVisible=true, skyForeground=true;
+function canDrawSky(){
+  return skyNode?.isConnected && !document.hidden && skyForeground && skyVisible;
+}
+function drawSky(canvas,t,look){
+  const hero=canvas.parentElement,w=canvas.clientWidth,h=canvas.clientHeight;
+  if(!w || !h) return;
+  const [,base,sky,horizon,night,warm]=skyColors(t);
+  const shade=luminance(base);
+  hero.style.color=shade<.18?"#FFFFFF":shade<.35?"#050610":"#171B32";
+  const scale=Math.min(2,devicePixelRatio||1);
+  if(canvas.width!==Math.round(w*scale)) canvas.width=Math.round(w*scale);
+  if(canvas.height!==Math.round(h*scale)) canvas.height=Math.round(h*scale);
+  const ctx=canvas.getContext("2d");
+  ctx.setTransform(scale,0,0,scale,0,0);
+  const row=hero.querySelector(".row");
+  const room=Math.max(60,h-row.offsetTop-row.offsetHeight-4);
+  const land=Math.min(w*.235,room*.72), bottom=h-land;
+  const grad=ctx.createLinearGradient(0,0,0,h);
+  grad.addColorStop(0,hexOf(base));
+  grad.addColorStop(Math.max(0,1-room*1.45/h),hexOf(base));
+  grad.addColorStop(1-room*.72/h,hexOf(sky));
+  grad.addColorStop(1-land*.24/h,hexOf(horizon));
+  ctx.fillStyle=grad;ctx.fillRect(0,0,w,h);
+  function glow(x,y,r,center,end){
+    const g=ctx.createRadialGradient(x,y,0,x,y,r);
+    g.addColorStop(0,center);g.addColorStop(1,end);
+    ctx.fillStyle=g;ctx.fillRect(x-r,y-r,2*r,2*r);
+  }
+  function dot(x,y,r,color){
+    ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,r,0,2*Math.PI);ctx.fill();
+  }
+  const stars=Math.max(0,(night-.45)/.55);
+  if(stars){
+    ctx.globalAlpha=stars;
+    for(let i=0;i<112;i++){
+      const x=(i*71.37%101)/101*w,y=((i*i*3.817)%103)/103*h;
+      if(y>h-room || x>w*.84) dot(x,y,.35+(i%5)*.12,"#ffffffaa");
     }
-  }
-  function disk(x, y, r, color) {
-    c.beginPath();
-    c.arc(x, y, r, 0, Math.PI * 2);
-    c.fillStyle = color;
-    c.fill();
-  }
-  function rect(x, y, w, h, fill) {
-    c.fillStyle = fill;
-    c.fillRect(x, y, w, h);
-  }
-  const bg = "#" + base;
-  rect(
-    (-w * 160) / height,
-    (-h * 160) / height,
-    (w * 320) / height,
-    (h * 320) / height,
-    bg,
-  );
-  c.beginPath();
-  c.rect(0, 0, W, 160);
-  c.clip();
-  const gradient = c.createLinearGradient(0, 0, 0, 106);
-  gradient.addColorStop(0, small ? bg : "#" + sky);
-  gradient.addColorStop(0.52, "#" + sky);
-  gradient.addColorStop(1, "#" + horizon);
-  rect(0, 0, W, 160, gradient);
-  if (night)
-    for (let j = 0; j < 78; j++) {
-      const x = random() * W,
-        y = random() * 91,
-        r = random() * 0.95 + 0.2;
-      disk(x, y, r, "#ffffffbb");
-      if (j % 14 === 0) {
-        rect(x - 0.45, y - 3, 0.9, 6, "#fff");
-        rect(x - 2.5, y - 0.45, 5, 0.9, "#fff");
+    if(look.scene===2){
+      ctx.save();
+      ctx.globalAlpha=stars*.65;
+      for(let j=0;j<2;j++){
+        for(let i=0;i<w;i+=2){
+          const y=h-room*(.64+.18*Math.sin(i/w*7+j)+.28*i/w-.24*j);
+          const len=room*(.3+.11*Math.sin(i*.06)+.1*Math.cos(i*.14));
+          const g=ctx.createLinearGradient(0,y-len,0,y+5);
+          g.addColorStop(0,"#3de7ff00");g.addColorStop(.86,"#37ffc6a0");g.addColorStop(1,"#36ffb100");
+          ctx.fillStyle=g;ctx.fillRect(i,y-len,2,len+5);
+        }
       }
+      ctx.restore();
     }
-  const phase = night ? ((t + 6) % 24) / 11 : (t - 5) / 13;
-  const sx = W * ((small ? 0.89 : 0.95) - phase * (small ? 0.74 : 0.62)),
-    sy = 91 - 62 * Math.sin(Math.PI * phase);
-  const glow = c.createRadialGradient(sx, sy, 11, sx, sy, 64);
-  glow.addColorStop(0, night ? "#d0e4ff66" : "#fff8cbe6");
-  glow.addColorStop(1, "#fff8cb00");
-  disk(sx, sy, 64, glow);
-  disk(sx, sy, night ? 13 : 15, night ? "#f8f5fb" : "#fff9db");
-  if (night) {
-    for (const [dx, dy, r] of [
-      [6, 2, 3],
-      [-5, 6, 2],
-      [3, -7, 1.7],
-      [-8, 1, 1],
-    ])
-      disk(sx + dx, sy + dy, r, "#dfdfef");
+    ctx.globalAlpha=1;
   }
-  // Wisps, then distant ridges with lit facets.
-  for (let k = 0; k < 13; k++) {
-    const x = random() * W,
-      y = 35 + random() * 54,
-      z = 15 + random() * 43;
-    path(night ? "#eee6ff15" : "#fff6df66", [
-      [x - z, y],
-      [x - 8, y - 1],
-      [x + 4, y - 4],
-      [x + 13, y - 2],
-      [x + z, y],
-    ]);
-  }
-  for (let j = 0; j < 3; j++) {
-    const nodes = [];
-    for (let x = -5; x < W + 9; x += 4) {
-      const y =
-        92 +
-        j * 14 +
-        9 * Math.cos(x * 0.036 + j * 5) +
-        5 * Math.sin(x * 0.087 + j) +
-        random() * 3;
-      nodes.push([x, y]);
+  // Fixed landscape, independent celestial arc. The horizon occludes the rising disk.
+  const moon=t<5 || t>=18;
+  const u=moon?((t+6)%24)/11:(t-5)/13;
+  const x=w*(.10+.80*u);
+  const r=Math.min(14,room*.079);
+  // Ease behind the local ridge for the first/last half hour.
+  const left=[.46,.42,.48,.57,.58][look.scene];
+  const right=[.78,.92,.82,1,.96][look.scene];
+  const rise=Math.min(1,u*26,(1-u)*26);
+  const edge=land*(left+(right-left)*u)*rise;
+  const y=h-edge-(room-r*1.35-edge)*Math.sin(Math.PI*u);
+  const halo=moon?"#CBE9FF":"#FFE48C";
+  glow(x,y,r*5,halo+"a8",halo+"00");
+  if(!moon){
+    ctx.save();
+    ctx.translate(x,y);
+    for(let i=0;i<16;i++){
+      ctx.rotate(Math.PI/8);
+      const length=r*(i%2?2.1:3.6);
+      const ray=ctx.createLinearGradient(0,0,length,0);
+      ray.addColorStop(0,"#fffdebb0");ray.addColorStop(1,"#ffffe800");
+      ctx.fillStyle=ray;ctx.beginPath();ctx.moveTo(0,-1.5);
+      ctx.lineTo(length,0);ctx.lineTo(0,1.5);ctx.fill();
     }
-    path("#" + [peak, mixSky(peak, ridge, 0.54), ridge][j], [
-      ...nodes,
-      [W + 8, 161],
-      [-5, 161],
-    ]);
-    for (let k = 2; k < nodes.length - 3; k++) {
-      const [x, y] = nodes[k];
-      if (y < nodes[k - 1][1] && y < nodes[k + 1][1])
-        path("#ffffff24", [
-          [x, y],
-          nodes[k + 1],
-          nodes[k + 2],
-          [x + 12, y + 14],
-          [x + 4, y + 6],
-        ]);
+    ctx.restore();
+    glow(x,y,r*1.6,"#ffffffff","#ffffff00");
+  }
+  dot(x,y,r,moon?"#F1F6FF":"#FFFEEA");
+  if(moon){
+    dot(x-r*.32,y-r*.27,r*.29,"#b9c9de88");
+    dot(x+r*.3,y+r*.22,r*.37,"#c1d2e780");
+  }
+  if(landscape.naturalWidth){
+    const [, ,srcY,srcH]=scenes[look.scene];
+    // Tint only the cutout. The upper edge fades where foreground foliage exits the frame.
+    const layer=terrainLayer;
+    if(layer.width!==canvas.width)layer.width=canvas.width;
+    if(layer.height!==Math.ceil(land*scale))layer.height=Math.ceil(land*scale);
+    const c=layer.getContext("2d"),lw=layer.width,lh=layer.height;
+    c.globalCompositeOperation="source-over";c.clearRect(0,0,lw,lh);
+    c.drawImage(landscape,0,srcY,landscape.width,srcH,0,0,lw,lh);
+    c.globalCompositeOperation="source-atop";
+    c.fillStyle="rgba(255,139,74,"+warm*.26+")";c.fillRect(0,0,lw,lh);
+    c.fillStyle="rgba(7,21,54,"+night*.71+")";c.fillRect(0,0,lw,lh);
+    c.globalCompositeOperation="destination-in";
+    const mask=c.createLinearGradient(0,0,0,lh);
+    mask.addColorStop(0,"transparent");mask.addColorStop(.13,"black");
+    c.fillStyle=mask;c.fillRect(0,0,lw,lh);
+    ctx.drawImage(layer,0,bottom,w,land);
+    canvas.dataset.scene=String(look.scene);
+    if(look.scene!==4 && x<w*(look.scene===3 ? .69 : .83) && x>w*.12 && rise>.5){
+      ctx.save();
+      ctx.globalAlpha=moon ? .44 : .7;
+      for(let i=0;i<18;i++){
+        const width=(.18+(i*7%17)/17)*r*(1+i*.052);
+        ctx.fillStyle=i%3===0?"#fff":halo;
+        ctx.fillRect(x-width/2+Math.sin(i*11)*2,h-land*(.14-i*.0078),width,.7);
+      }
+      ctx.restore();
     }
-  }
-  function pine(x, y, size, color) {
-    c.save();
-    c.translate(x, y);
-    c.scale(size / 40, size / 40);
-    rect(-0.7, -38, 1.4, 39, color);
-    for (let j = 0; j < 6; j++) {
-      const v = -41 + j * 5,
-        r = 2.7 + j * 0.84;
-      path(color, [
-        [0, v],
-        [-r, v + 11],
-        [-1, v + 9],
-        [0, v + 11],
-        [r, v + 10],
-      ]);
-    }
-    c.restore();
-  }
-  const tx = 0.765 * W,
-    ink = "#" + forest;
-  // Silhouette of the fire lookout with lit windows and a railed balcony.
-  c.save();
-  c.translate(tx, 102);
-  for (let j = -1; j <= 1; j += 2) {
-    path(
-      ink,
-      [
-        [j * 9, 0],
-        [j * 13, 48],
-      ],
-      2,
-    );
-    path(
-      ink,
-      [
-        [j * 10, 2],
-        [-j * 11, 25],
-        [j * 13, 46],
-      ],
-      1.2,
-    );
-  }
-  rect(-10, -16, 20, 17, ink);
-  for (let j = -2; j <= 2; j++)
-    rect(j * 3.8 - 1.45, -13, 2.8, 7, night ? "#ffda88" : "#" + horizon);
-  rect(-16, 0, 32, 2, ink);
-  rect(-16, -5, 32, 1, ink);
-  for (let j = -4; j <= 4; j++) rect(j * 3.9, -5, 1, 6, ink);
-  path(ink, [
-    [-14, -15],
-    [0, -23],
-    [14, -15],
-  ]);
-  rect(-0.55, -32, 1.1, 12, ink);
-  rect(-4, -29, 8, 0.9, ink);
-  c.restore();
-  for (let j = 0; j < 2; j++) {
-    const color = "#" + (j ? forest : mixSky(ridge, forest, 0.55));
-    for (let x = -5; x < W + 6; x += 1.5 + random() * 2.4) {
-      const y =
-        138 +
-        j * 17 -
-        20 * Math.pow(x / W, 3) +
-        6 * Math.sin(x * 0.022 + j) +
-        random() * 2;
-      rect(x, y, 6, 60, color);
-      pine(
-        x,
-        y + 3,
-        (8 + random() * 17) * (j ? 0.75 : 1) * (x > W * 0.88 ? 2.1 : 1),
-        color,
-      );
+    if(look.scene===2 && night>.5){
+      for(const [a,b] of [[.67,.23],[.74,.25],[.78,.24],[.85,.30],[.96,.31]]) glow(w*a,h-land*b,2.4,"#ffdb76","#ffaf4000");
     }
   }
-  if (!small) {
-    const fade = c.createLinearGradient(0, 0, W * 0.33, 0);
-    fade.addColorStop(0, bg);
-    fade.addColorStop(1, bg + "00");
-    rect(0, 0, W * 0.33, 160, fade);
+  if(!moon && warm && rise>.5){
+    glow(x,y,r*3,"rgba(255,204,107,"+warm*.28+")","#ffbc4900");
+    if(rise===1)dot(x,y,r*.80,"#ffffed");
   }
 }
-const skyResize = new ResizeObserver(() => paintSky());
-function startSky() {
-  skyResize.disconnect();
-  if ($("#sky")) {
-    paintSky();
-    skyResize.observe($("#sky"));
+function skyEffects(hero,look,t){
+  const fx=hero.querySelector(".skyFx")||document.createElement("div");
+  fx.className="skyFx";
+  fx.setAttribute("aria-hidden","true");
+  if(!fx.parentElement)hero.append(fx);
+  const night=t<5 || t>=18.5;
+  const mode=reducedSky.matches?"eco":look.motion;
+  const key=[look.scene,mode,night,t>=4.5 && t<9].join("-");
+  if(fx.dataset.key===key)return;
+  fx.dataset.key=key;
+  fx.replaceChildren();
+  function effect(name,count){
+    for(let i=0;i<count;i++){
+      const el=document.createElement("i");
+      el.className=name;
+      el.style.setProperty("--i",i);
+      fx.append(el);
+    }
   }
+  if(mode==="eco")return;
+  if(night)effect("spark",8);
+  if(mode!=="full")return;
+  effect("cloud",2);
+  if(look.scene!==4)effect("ripple",3);
+  if(look.scene===1)effect("petal",7);
+  if(look.scene===2 && night)effect("curtain",1);
+  if(look.scene===3)effect("frond",1);
+  if(look.scene===4 || (look.scene===0 && t>=4.5 && t<9)) effect("fog",2);
 }
-setInterval(() => {
-  if (!document.hidden) paintSky();
-}, 30000);
-document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) paintSky();
+function paintSky(now=new Date()){
+  const canvas=$("#sky");
+  if(!canvas)return;
+  const hero=canvas.parentElement,look=currentLook();
+  const minutes=page==="appearance"?sampleMinute:look.minute??(now.getHours()*60+now.getMinutes());
+  const t=minutes/60;
+  const period=t<5||t>=18?"malam":t<10?"pagi":t<15?"siang":"sore";
+  hero.dataset.period=period;
+  hero.querySelector("h1").textContent="Selamat "+period+(state.name?", "+state.name.split(" ")[0]:"")+"!";
+  hero.querySelector("time").textContent=now.toLocaleDateString("id-ID",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+  const prev=Number(canvas.dataset.hour);
+  canvas.dataset.hour=t;
+  skyEffects(hero,look,t);
+  cancelAnimationFrame(skyFrame);
+  if(page==="home" && look.motion!=="eco" && !reducedSky.matches && t>prev && t-prev<=.1 && canDrawSky()){
+    const start=performance.now();
+    let last=0;
+    const step=stamp=>{
+      if(!canDrawSky() || canvas!==skyNode)return;
+      const u=Math.min(1,(stamp-start)/1800);
+      if(stamp-last>=50 || u===1){drawSky(canvas,prev+(t-prev)*u,look);last=stamp;}
+      if(u<1)skyFrame=requestAnimationFrame(step);
+    };
+    skyFrame=requestAnimationFrame(step);
+  }else drawSky(canvas,t,look);
+}
+function syncSky(){
+  clearTimeout(skyTimer);cancelAnimationFrame(skyFrame);
+  if(!skyNode)return;
+  const active=canDrawSky();
+  skyNode.parentElement.classList.toggle("skyPaused",!active);
+  if(!active)return;
+  paintSky();
+  if(page==="home")skyTimer=setTimeout(syncSky,300000-Date.now()%300000+20);
+}
+const skyIntersection=new IntersectionObserver(entries=>{
+  for(const item of entries)if(item.target===skyNode && skyVisible!==item.isIntersecting){
+    skyVisible=item.isIntersecting;syncSky();
+  }
 });
+const skySize=new ResizeObserver(()=>{if(canDrawSky())paintSky();});
+function startSky(){
+  skyIntersection.disconnect();skySize.disconnect();
+  skyNode=$("#sky");skyVisible=true;
+  if(skyNode){skyIntersection.observe(skyNode);skySize.observe(skyNode);}
+  syncSky();
+}
+window.skyActive=active=>{skyForeground=active;syncSky();};
+document.addEventListener("visibilitychange",syncSky);
+reducedSky.addEventListener("change",syncSky);
+landscape.onload=syncSky;
+landscape.src="assets/landscapes.webp";

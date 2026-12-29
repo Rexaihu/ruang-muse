@@ -45,6 +45,11 @@
 
   const registry = new Map(); // url -> {blob, size, at, revokedAt}
   let totalBytes = 0;
+  let expiryTimer;
+  const expires = (entry) => Math.min(
+    entry.at + TTL_MS,
+    entry.revokedAt ? entry.revokedAt + REVOKED_TTL_MS : Infinity,
+  );
 
   const drop = (url) => {
     const entry = registry.get(url);
@@ -55,9 +60,7 @@
   };
   const prune = (now) => {
     for (const [url, entry] of registry) {
-      const ttl = entry.revokedAt ? REVOKED_TTL_MS : TTL_MS;
-      const since = entry.revokedAt || entry.at;
-      if (now - since > ttl) drop(url);
+      if (now >= expires(entry)) drop(url);
     }
     // Evict oldest first (Map keeps insertion order) until within caps.
     while (
@@ -67,6 +70,13 @@
       const oldest = registry.keys().next().value;
       if (oldest === undefined) break;
       drop(oldest);
+    }
+    // Release idle references too. Browser timers may pause in the background,
+    // so each claim also performs its own expiry check.
+    clearTimeout(expiryTimer);
+    if (registry.size) {
+      const next = Math.min(...Array.from(registry.values(), expires));
+      expiryTimer = setTimeout(() => prune(Date.now()), Math.max(1, next - now));
     }
   };
   const retain = (url, obj) => {
@@ -100,7 +110,10 @@
     URL.revokeObjectURL = function revokeObjectURL(url) {
       try {
         const entry = registry.get(url);
-        if (entry && !entry.revokedAt) entry.revokedAt = Date.now();
+        if (entry && !entry.revokedAt) {
+          entry.revokedAt = Date.now();
+          prune(entry.revokedAt);
+        }
       } catch (e) {}
       return originalRevoke.call(URL, url);
     };

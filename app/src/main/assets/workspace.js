@@ -1,5 +1,7 @@
 // Local activity, per-account connections, and commands sent by the dashboard.
 const labels = {
+  allowed: "Izin disetujui",
+  denied: "Izin ditolak",
   session: "Sesi dibuka",
   sent: "Diajukan",
   working: "Sedang bekerja",
@@ -44,11 +46,16 @@ const summaryText = (text) =>
     ? "Teks disembunyikan"
     : text.slice(0, 110);
 const work = readWork();
+// Keep only the opaque ID of the last private run for each profile.
+const privateRuns = new Map(
+  Object.entries(work.last).filter(([,v]) => v.run && !v.text).map(([k,v]) => [k,v.run]),
+);
 const pending = new Map();
 let rowLimit = 100;
 let permit = Ruang.notificationsAllowed?.() || false;
 let draft = { text: "", recipients: [], token: "", files: [] },
   reading = false,
+  fileRequest = "",
   confirmation = null,
   batches = work.batches || [];
 let logFilter = { day: dayKey(new Date()), owner: 0, status: "" };
@@ -107,36 +114,24 @@ function updatePending(notify = true) {
     b.textContent = ids.length;
   });
 }
-function sendRules() {
-  const enabled = state.autoApprove
-    ? Object.keys(categories).filter((k) => state.rules?.[k] === true)
-    : [];
-  native({ mode: "categories", enabled });
-}
-function changeRules() {
-  // A failed save must not allow an older grant to be restored.
-  if (!state.autoApprove) native({ mode: "categories", enabled: [] });
-  const ok = save();
-  if (!ok) {
-    state.autoApprove = false;
-    notice("Gagal menyimpan. Auto Approve dinonaktifkan.");
-  }
-  if (Ruang.setAutoSession) Ruang.setAutoSession(!!state.autoApprove);
-  sendRules();
-  render();
-}
 function forgetWork(a) {
+  roomStatus.delete(a.key);
+  startQueue.delete(a.key);
+  requests.delete(a.key);
   if (skillOwner === a.id) skillOwner = 0;
   if (statsOwner === a.id) statsOwner = 0;
   if (logFilter.owner === a.id) logFilter.owner = 0;
   liveTasks.delete(a.key);
+  privateRuns.delete(a.key);
   diagnoses.delete(a.key);
   notified.delete(a.key);
+  quotaLive.delete(a.key);
   for (const batch of batches) delete batch.states[a.id];
   batches = batches.filter((b) => Object.keys(b.states).length);
   pending.delete(a.key);
   delete work.sessions[a.key];
   delete work.last[a.key];
+  if (work.quotas) delete work.quotas[a.key];
   work.events = work.events.filter((row) => row.key !== a.key);
   for (const skill of state.skills) {
     if (skill.from === a.id) skill.from = 0;
@@ -148,6 +143,12 @@ function forgetWork(a) {
   save();
 }
 function clearSnippetMemory() {
+  for (const [key, item] of Object.entries(work.last)) {
+    if (item?.run) privateRuns.set(key, item.run);
+  }
+  for (const [key, run] of liveTasks) {
+    if (run) privateRuns.set(key, run);
+  }
   for (const row of work.events) {
     if (!row.batch) row.text = "";
   }
@@ -161,6 +162,11 @@ function observe(a, data) {
   const ids = Array.isArray(data.pending)
     ? data.pending.filter((x) => typeof x === "string").slice(0, 100)
     : [];
+  requests.set(a.key,records(data.requests).slice(0,8).map(r=>({
+    text:asString(r.text).slice(0,600),
+    label:asString(r.label).slice(0,40),
+    ticket:/^[0-9a-f-]{36}$/.test(r.ticket)?r.ticket:""
+  })));
   const before = pending.get(a.key) || [];
   if (ids.join() !== before.join()) {
     if (ids.length) pending.set(a.key, ids);
@@ -169,7 +175,13 @@ function observe(a, data) {
   }
   const prior = work.last[a.key];
   const status = ids.length ? "waiting" : data.state;
-  const collect = state.snippets === true;
+  roomStatus.set(a.key, status);
+  checkOpenPermission();
+  const run = String(data.run || data.serial || "").slice(0, 64);
+  const eligible = state.snippets === true && !!run &&
+    (!state.snippetSince || !data.startedAt || data.startedAt >= state.snippetSince);
+  if (run && !eligible) privateRuns.set(a.key, run);
+  const collect = eligible && privateRuns.get(a.key) !== run;
   const detail = collect ? cleanTask(data.task) : "";
   const batch = asString(data.batch);
   const text = batch
@@ -177,7 +189,6 @@ function observe(a, data) {
     : collect
       ? summaryText(detail)
       : "";
-  const run = String(data.run || data.serial || "").slice(0, 64);
   if (status) liveTasks.set(a.key, run);
   else liveTasks.delete(a.key);
   if (["waiting", "sent", "done", "working", "failed"].includes(status)) {
@@ -190,8 +201,17 @@ function observe(a, data) {
     }
     const same = prior?.text === text && prior?.status === status;
     if (!same || prior.run !== run) {
-      const item = logEvent(a, status, text);
+      const terminal = run && ["done", "failed"].includes(status);
+      const first = terminal && work.events.findLast(e =>
+        e.key === a.key && e.run === run && ["done","failed"].includes(e.status));
+      // A permission dialog may temporarily overlay a previously completed task.
+      // Do not add time, duplicate the log or move the task to another day.
+      const item = first ? { ...first, status, text } : logEvent(a, status, text);
       item.batch = batch;
+      item.run = run;
+      if (!first && terminal && Number.isSafeInteger(data.startedAt) &&
+          data.startedAt > 0 && data.startedAt < item.time)
+        item.elapsed = item.time - data.startedAt;
       work.last[a.key] = {
         ...item,
         run,
@@ -214,8 +234,6 @@ function observe(a, data) {
   } else if (prior?.status === "waiting" && !ids.length) {
     work.last[a.key] = logEvent(a, "review", "Permintaan tidak lagi terlihat");
   }
-  for (const k of Array.isArray(data.auto) ? data.auto : [])
-    if (Object.hasOwn(categories, k)) logEvent(a, "auto", categories[k]);
   const line = $('[data-task="' + a.id + '"]');
   if (line) line.outerHTML = taskLine(a);
 }
@@ -224,36 +242,62 @@ function refreshResults() {
   if (output) output.innerHTML = deliveries();
 }
 window.hubEvent = (event) => {
+  if(event.kind==="collection") return previewCollection(event.collection,event.body);
   if (handleFeature13Event(event)) return;
   const a = findByKey(event.key);
   switch (event.kind) {
+    case "decision":
+      if(a && event.clicked){
+        logEvent(a,event.allow?"allowed":"denied","");
+        stored();
+        notice("Pilihan diteruskan. Periksa hasilnya di Muse.");
+      } else notice("Izin berubah atau kedaluwarsa. Tinjau kembali.");
+      break;
     case "inspection":
       return inspection(event);
-    case "wakeResult":
-      if (event.failed.length)
-        showDialog(
-          "Hasil aktivasi",
-          `<p>${event.total - event.failed.length} ruang aktif. Gagal membuka ${event.failed.length} ruang.</p><p>${event.failed.map((k) => escapeText(findByKey(k)?.name || "Profil")).join(", ")}</p><p>Periksa dukungan WebView atau tidurkan ruang lain.</p>`,
-        );
-      else notice(event.total + " ruang diaktifkan.");
+    case "keptResult":
+      startQueue.delete(event.key);
+      if (!event.ok && a) notice("Profil #" + a.id + " belum aktif. Coba bangunkan lagi.");
       return;
+    case "wakeResult": {
+      for (const key of event.failed) startQueue.delete(key);
+      if (event.failed.length) {
+        const names = event.failed.map(k => findByKey(k)?.name || "Profil").join(", ");
+        const message = "Gagal membuka " + event.failed.length + " ruang. " + names +
+          ". Periksa dukungan WebView atau tidurkan ruang lain.";
+        // A delayed wake result must never take over the shared dialog.
+        if (dialog.open) {
+          const info = dialog.querySelector(".wake-info") || document.createElement("p");
+          info.className = "wake-info";
+          info.setAttribute("role", "status");
+          info.textContent = message;
+          dialog.append(info);
+        } else showDialog("Hasil aktivasi", "<p>" + escapeText(message) + "</p>");
+      } else notice(event.total + " ruang diaktifkan.");
+      return;
+    }
     case "suspended":
       if (confirmation) {
         finishReview();
         if (dialog.open && $("#reviewTargets")) dialog.close();
       }
+      permissionReview = null;
+      if (dialog.open && dialog.querySelector('[data-act="allowOne"]')) dialog.close();
+      roomStatus.clear();
+      requests.clear();
       pending.clear();
       liveTasks.clear();
+      quotaLive.clear();
       updatePending();
-      if (page === "approval" || page === "home") render();
+      if (["approval","home","stats"].includes(page)) render();
       return;
     case "paused": {
+      resetRoomStatus(event.key);
       if (a && confirmation?.checks[a.id]?.ticket) {
         confirmation.checks[a.id] = { status: "changed" };
         drawChecks();
       }
-      if (pending.delete(event.key)) updatePending();
-      liveTasks.delete(event.key);
+      if (page === "approval" || page === "stats") render();
       const row = a && $('[data-task="' + a.id + '"]');
       if (row) row.outerHTML = taskLine(a);
       return;
@@ -289,17 +333,78 @@ window.hubEvent = (event) => {
       go("approval");
       return;
     case "session":
-      if (a) liveTasks.delete(a.key);
-      if (a) logEvent(a, "session", "Ruang diaktifkan");
+      if (a) {
+        startQueue.delete(a.key);
+        resetRoomStatus(a.key);
+        logEvent(a, "session", "Ruang diaktifkan");
+      }
       break;
     case "snapshot":
       if (a?.active) observe(a, event.data);
       break;
+    case "quota": {
+      if (!a) return;
+      const st = event.status || "";
+      const reason = sanitizeQuotaReason(event.reason);
+      const source = sanitizeQuotaSource(event.source);
+      if (st === "ok") {
+        const clean = sanitizeQuota(event.data);
+        if (clean) {
+          quotaLive.set(a.key, {
+            status: "ok",
+            source,
+            reason: "",
+            at: Date.now(),
+          });
+          work.quotas ??= {};
+          work.quotas[a.key] = clean;
+          stored();
+        } else {
+          quotaLive.set(a.key, {
+            status: "error",
+            source: "",
+            reason: reason || "parse-gagal",
+            at: Date.now(),
+          });
+        }
+      } else if (
+        st === "loading" ||
+        st === "error" ||
+        st === "unauthenticated"
+      ) {
+        quotaLive.set(a.key, {
+          status: st,
+          source: "",
+          reason: st === "loading" ? "" : reason,
+          at: Date.now(),
+        });
+      }
+      if (page === "home" && !dialog.open) {
+        if (validSortMode(state.sort) !== "default" && st === "ok") {
+          render();
+        } else {
+          const box = $('[data-quota="' + a.id + '"]');
+          if (box) box.outerHTML = quotaBlock(a);
+        }
+      } else if (
+        (page === "diagnostics" ||
+          (page === "settings" &&
+            document.activeElement?.id !== "profile" &&
+            !document.activeElement?.closest("#profile"))) &&
+        !dialog.open
+      ) {
+        render();
+      }
+      return;
+    }
     case "reading":
+      fileRequest = event.skill ? "" : event.requestId || "legacy";
       reading = true;
       notice("Membaca berkas…");
       break;
     case "files":
+      if (!fileRequest || fileRequest !== (event.requestId || "legacy")) return;
+      fileRequest = "";
       reading = false;
       if (draft.reselect && !draft.failedOnly) draft.required = 0;
       draft.reselect = false;
@@ -309,9 +414,10 @@ window.hubEvent = (event) => {
       break;
     case "fileError":
       if (event.skill !== true) {
+        if (!fileRequest || fileRequest !== (event.requestId || "legacy")) return;
         draft.token = "";
         draft.files = [];
-        native({ mode: "clearFiles" });
+        cancelFileSelection();
         draft.required = draft.required || 1;
         draft.reselect = true;
       }
@@ -345,6 +451,9 @@ window.hubEvent = (event) => {
       );
       t.batch = batch.id;
       if (!work.last[a.key] || work.last[a.key].time < batch.time) {
+        // A send result is not evidence that Muse has finished its task.
+        if (status === "confirmed" || status === "review")
+          roomStatus.set(a.key, status);
         liveTasks.set(a.key, batch.id);
         work.last[a.key] = { ...t };
       }
@@ -389,23 +498,18 @@ function approval() {
        ? btn(
            "room",
            "",
+           `<span class="profile-number">Profil #${a.id}</span>` +
            identity(a, 34) + `<span class="count purple">${ids.length}</span>`,
            "room-link",
            a.id,
-         )
+         ) + permissionRows(a)
        : "";
    })
    .join("")}
  <small>Jumlah hanya mencakup izin yang terlihat saat ruang dipantau. Pemantauan berhenti saat aplikasi di latar belakang.</small></article>
- <article class="workbox privacy"><button type="button" role="switch" aria-checked="${!!state.autoApprove}" data-act="auto">Auto Approve<span aria-hidden="true"></span></button>
- <p>Berlaku untuk sesi aplikasi ini saja dan ruang yang sedang ditampilkan. Hanya tindakan dan label yang cocok persis. Pembayaran, penghapusan, kredensial, dan tindakan tidak dikenal selalu manual.</p>
- ${Object.entries(categories)
-   .map(
-     ([k, v]) =>
-       `<label class="between rule"><span>${v}</span><input type="checkbox" data-rule="${k}" ${state.rules?.[k] ? "checked" : ""} ${state.autoApprove ? "" : "disabled"}></label>`,
-   )
-   .join("")}
- <small>${state.autoApprove ? "Centang kategori yang diizinkan. Jika Muse tidak menyediakan penanda yang jelas, aplikasi tidak akan menekan tombol persetujuan." : "Nonaktif. Semua permintaan perlu ditinjau sendiri."}</small></article>
+ <article class="workbox"><h3>Persetujuan manual</h3>
+ <p>Auto Approve dinonaktifkan. Tinjau satu per satu. Untuk permintaan yang tidak dikenali, buka ruang Muse.</p></article>
+ ${decisionHistory()}
  <details class="history"><summary>Riwayat tautan eksternal</summary>${linksHistory()}</details>`
   );
 }
@@ -471,7 +575,7 @@ function statistics() {
       "Satu sesi dihitung saat ruang dibuat atau dibangunkan. Berpindah tampilan tidak menambah sesi.",
     ) +
     `<article class="workbox totals"><div><small>Sesi minggu ini · sejak Senin</small><strong>${series.reduce((n, x) => n + weekly(x), 0)}</strong></div><select id="statsOwner" aria-label="Filter akun">${accountOptions(statsOwner)}</select></article>
- <h3 class="subhead">Sesi 7 hari terakhir</h3>` +
+ ${taskStats(accounts,dates)}<h3 class="subhead">Sesi 7 hari terakhir</h3>` +
     (accounts.length
       ? `<div class="panels">${accounts
           .map(
@@ -526,8 +630,13 @@ function deliveries() {
       .join("")
   );
 }
+function cancelFileSelection() {
+  if (fileRequest) reading = false;
+  fileRequest = "";
+  native({ mode: "clearFiles" });
+}
 function attachmentPanel() {
-  return `<div class="between">${btn("attach", "FolderOpen", reading ? "Membaca…" : "Lampirkan", "border")}${draft.files.length || draft.reselect ? btn("unattach", "X", "Lepas", "soft") : ""}</div>
+  return `<div class="between">${btn("attach", "FolderOpen", reading ? "Membaca…" : "Lampirkan", "border")}${draft.files.length || draft.reselect || fileRequest ? btn("unattach", "X", "Lepas", "soft") : ""}</div>
  <p class="file-list">${draft.reselect ? "Lampiran gagal diganti. Pilih lagi atau ketuk Lepas sebelum lanjut." : draft.files.length ? draft.files.map(escapeText).join(" · ") : "Gambar dan dokumen · hingga 10 berkas, total 24 MB"}</p>`;
 }
 function broadcast() {
@@ -760,10 +869,6 @@ function workAction(act, id) {
     case "alerts":
       native({ mode: "alerts" });
       break;
-    case "auto":
-      state.autoApprove = !state.autoApprove;
-      changeRules();
-      break;
     case "clearLogFilters":
       logFilter = { day: "", status: "", owner: 0 };
       render();
@@ -773,7 +878,7 @@ function workAction(act, id) {
       render();
       break;
     case "cancelRetry":
-      native({ mode: "clearFiles" });
+      cancelFileSelection();
       draft = { text: "", files: [], recipients: [], token: "" };
       render();
       break;
@@ -785,7 +890,7 @@ function workAction(act, id) {
       if (!draft.failedOnly) draft.required = 0;
       draft.token = "";
       draft.files = [];
-      native({ mode: "clearFiles" });
+      cancelFileSelection();
       render();
       break;
     case "accountSkills":
@@ -811,12 +916,6 @@ function workAction(act, id) {
   return true;
 }
 function workChange(el) {
-  if (el.dataset.rule) {
-    state.rules ??= {};
-    state.rules[el.dataset.rule] = el.checked;
-    changeRules();
-    return true;
-  }
   if (el.dataset.log) {
     rowLimit = 100;
     logFilter[el.dataset.log] =
@@ -926,6 +1025,13 @@ function workSubmit(form, data) {
 }
 // Migrate v1.1 activity without persisting old message copies or stale badges.
 if (migrateActivity) stored();
-sendRules();
 updatePending(false);
 render();
+// Retry only rooms not reached by a startup interrupted by Android. A completed
+// attempt, a manual sleep or removal must not reopen a room on every resume.
+const startQueue = new Set(state.accounts.filter(a => a.keep).map(a => a.key));
+window.startKeptRooms = () => {
+  if (recovery || !supported || !startQueue.size) return;
+  const rooms = state.accounts.filter(a => startQueue.has(a.key) && a.keep && !a.active);
+  if (rooms.length) command("wakeKept", rooms);
+};

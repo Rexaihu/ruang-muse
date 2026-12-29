@@ -1,6 +1,7 @@
 const liveTasks = new Map(),
   diagnoses = new Map(),
-  notified = new Map();
+  notified = new Map(),
+  quotaLive = new Map();
 let avatarForm = null,
   stagedAvatar = "",
   focusRoom = 0,
@@ -35,24 +36,40 @@ dialog.addEventListener("close", () => {
   avatarForm = null;
 });
 function taskLine(a) {
-  const task = work.last[a.key],
-    fresh = a.active && liveTasks.has(a.key);
-  const when = task?.time || a.time;
-  const title = task ? labels[task.status] : "Belum ada aktivitas";
+  const status = roomStatus.get(a.key);
+  const task =
+    work.last[a.key] ||
+    (status && labels[status] ? { status, time: a.time } : null);
+  const radar = deriveAccountStatus(a, {
+    pendingCount: (pending.get(a.key) || []).length,
+    hasLiveTask: liveTasks.has(a.key),
+    roomStatus: status,
+    lastTask: task,
+  });
   return `<button type="button" class="activity-line" data-act="task" data-id="${a.id}" data-task="${a.id}">
- <span class="activity-meta"><span class="task-line ${fresh ? task?.status || "" : ""}"><i></i><span>${task && !fresh ? "Terakhir · " : ""}${title}</span></span>
- <small data-time="${when}">${relative(when)}</small></span>
+ <span class="activity-meta"><span class="task-line radar-${radar.code}" data-radar="${radar.code}"><i></i><span>${escapeText(radar.label)}</span></span>
+ <small data-time="${radar.when}">${relative(radar.when)}</small></span>
+ ${radar.subLabel ? `<span class="radar-sub">${escapeText(radar.subLabel)}</span>` : ""}
  ${task?.text ? `<span class="snippet">${escapeText(cleanTask(task.text))}</span>` : ""}</button>`;
 }
 function showTask(a) {
-  const task = work.last[a.key];
+  const status = roomStatus.get(a.key);
+  const task =
+    work.last[a.key] ||
+    (status && labels[status] ? { status, time: a.time } : null);
+  const radar = deriveAccountStatus(a, {
+    pendingCount: (pending.get(a.key) || []).length,
+    hasLiveTask: liveTasks.has(a.key),
+    roomStatus: status,
+    lastTask: task,
+  });
   showDialog(
     "Aktivitas terakhir",
     identity(a, 38, true) +
       (task
-        ? `<div class="task-detail"><b>${labels[task.status]}</b><small>${new Date(task.time).toLocaleString("id-ID")}</small>
+        ? `<div class="task-detail"><b>${escapeText(radar.label)}${radar.subLabel ? " · " + escapeText(radar.subLabel) : ""}</b><small>${new Date(task.time).toLocaleString("id-ID")}</small>
  <p>${escapeText(cleanTask(task.detail || task.text))}</p>${!a.active ? "<small>Ruang tidur. Status ini berasal dari pemantauan terakhir.</small>" : ""}</div>`
-        : "<p>Belum ada tugas yang terdeteksi.</p>") +
+        : `<p>Status: ${escapeText(radar.label)}. Belum ada tugas yang terdeteksi.</p>`) +
       btn("room", "MessageSquare", "Buka ruang", "primary", a.id),
   );
 }
@@ -75,8 +92,47 @@ function checkRooms() {
     if (page === "diagnostics") render();
   }, 8500);
 }
+function quotaDiagnosticRow(a) {
+  if (!a.active) return "";
+  const live = quotaLive.get(a.key);
+  const cached = sanitizeQuota(work?.quotas?.[a.key]);
+  let cls = "quota-diag-muted";
+  let text = "Belum terbaca";
+  if (live?.status === "ok") {
+    const src = formatQuotaSource(live.source);
+    cls = "quota-diag-ok";
+    text = src ? "Terbaca (" + src + ")" : "Terbaca";
+  } else if (live?.status === "unauthenticated") {
+    cls = "quota-diag-err";
+    text = live.reason ? "Perlu login (" + live.reason + ")" : "Perlu login";
+  } else if (live?.status === "error") {
+    cls = "quota-diag-err";
+    text = live.reason ? "Gagal (" + live.reason + ")" : "Gagal";
+  } else if (live?.status === "loading") {
+    text = "Membaca…";
+  } else if (cached) {
+    text = "Cache lokal (" + cached.remainingPercent + "%)";
+  }
+  return `<div class="between quota-diag" data-quota-diag="${a.id}"><span>Pembacaan kuota</span><strong class="${cls}">${escapeText(text)}</strong></div>`;
+}
+function quotaDiagnosticSummary() {
+  const rows = [];
+  for (const a of state.accounts) {
+    if (!a.active) continue;
+    const live = quotaLive.get(a.key);
+    if (!live || (live.status !== "error" && live.status !== "unauthenticated"))
+      continue;
+    const code =
+      live.reason ||
+      (live.status === "unauthenticated" ? "login-diperlukan" : "tidak-diketahui");
+    rows.push(`<li><b>Profil ${a.id}</b>: <span>${escapeText(code)}</span></li>`);
+  }
+  if (!rows.length) return "";
+  return `<div class="quota-diag-summary" data-quota-summary><small>Diagnostik kuota aktif (kode alasan ringkas, tanpa data pribadi):</small><ul>${rows.join("")}</ul></div>`;
+}
 function diagnosticRoom(a) {
   const d = diagnoses.get(a.key);
+  const liveQuota = quotaLive.get(a.key);
   const errors = {
     blocked: "Buka kembali muse.ai untuk memeriksa ruang ini.",
     loading: "Halaman masih dimuat. Periksa lagi sebentar.",
@@ -97,8 +153,10 @@ function diagnosticRoom(a) {
     ["Penanda tugas", d?.task],
     ["Input berkas", d?.files],
   ];
+  const quotaRow = a.active && (!msg || liveQuota) ? quotaDiagnosticRow(a) : "";
   return `<article class="workbox diagnostic">${identity(a, 38, true)}
  ${msg ? `<p>${msg}</p>` : rows.map(([label, yes]) => `<div class="between"><span>${label}</span><strong class="${yes ? "done" : ""}">${yes ? "Terdeteksi" : "Belum terlihat"}</strong></div>`).join("")}
+ ${quotaRow}
  ${btn("room", "ArrowUpRight", a.active ? "Buka ruang" : "Bangunkan dan buka", "soft full", a.id)}</article>`;
 }
 function diagnostics() {
@@ -118,8 +176,11 @@ function updateAction(act, id) {
   if (backupAndUpdateAction(act, id)) return true;
   switch (act) {
     case "snippets": {
+      const previousSince = state.snippetSince;
       state.snippets = !state.snippets;
+      state.snippetSince = state.snippets ? Date.now() : 0;
       if (!save()) {
+        state.snippetSince = previousSince;
         state.snippets = !state.snippets;
       } else if (!state.snippets) {
         clearSnippetMemory();
@@ -159,6 +220,7 @@ function updateAction(act, id) {
           key,
           email: "",
           pic: 1,
+          avatarColor: "",
           active: false,
           time: Date.now(),
         });
@@ -235,14 +297,15 @@ function updateAction(act, id) {
     case "sleepAll":
       confirmAction(
         "Tidurkan semua ruang?",
-        "Pemantauan akan berhenti dan draf bisa hilang. Ruang yang sedang mengirim Broadcast atau Skill tetap terbuka.",
+        "Pemantauan ruang yang ditidurkan akan berhenti. Ruang yang dijaga, sibuk, menunggu izin atau belum bisa diperiksa tetap terbuka. Simpan draf penting dahulu.",
         "confirmSleep",
         "Tidurkan",
       );
       break;
     case "confirmSleep": {
       filter = "all";
-      const active = state.accounts.filter((a) => a.active);
+      const active = state.accounts.filter((a) => a.active && !a.keep && !protectedTask(a));
+      if (!active.length) notice("Belum ada ruang yang aman untuk ditidurkan bersama.");
       for (let i = 0; i < active.length; i += MAX_ACCOUNTS) {
         command("sleepAll", active.slice(i, i + MAX_ACCOUNTS));
       }
@@ -279,14 +342,16 @@ function updateAction(act, id) {
       const removed = new Set(
         previous.filter((b) => !batches.includes(b)).map((b) => b.id),
       );
-      if (wipe)
+      if (wipe) {
+        quotaLive.clear();
         Object.assign(work, {
           events: [],
           last: {},
           sessions: {},
           batches: [],
+          quotas: {},
         });
-      else {
+      } else {
         work.last = Object.fromEntries(
           Object.entries(work.last).map(([k, x]) => [
             k,
@@ -307,7 +372,7 @@ function updateAction(act, id) {
       }
       if (draft.failedOnly) {
         draft = { text: "", recipients: [], files: [], token: "" };
-        native({ mode: "clearFiles" });
+        cancelFileSelection();
       }
       confirmation = null;
       render();

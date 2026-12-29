@@ -1,6 +1,8 @@
 // Validate the two stores independently. A damaged log must never hide profiles.
-const appVersion = Ruang.appVersion?.() || "1.3.2";
+const appVersion = Ruang.appVersion?.() || "1.4.0";
 const MAX_ACCOUNTS = 50;
+const validBackupId = (id) => typeof id === "string" &&
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id);
 const isRecord = (v) =>
   v !== null && typeof v === "object" && !Array.isArray(v);
 const records = (v) => (Array.isArray(v) ? v.filter(isRecord) : []);
@@ -67,6 +69,7 @@ function readConfig(defaults) {
   const accounts = [],
     ids = new Set(),
     keys = new Set();
+  let kept=0;
   for (const a of records(raw.accounts)) {
     if (!validConfig({ accounts: [a] }) || ids.has(a.id) || keys.has(a.key))
       continue;
@@ -75,12 +78,15 @@ function readConfig(defaults) {
     accounts.push({
       id: a.id,
       key: a.key,
+      backupId: validBackupId(a.backupId) && a.backupId !== a.key ? a.backupId : "",
       name: a.name,
       email: asString(a.email),
       pic: Number(a.pic) || 1,
       photo: asString(a.photo),
+      avatarColor: validAvatarColor(a.avatarColor),
       time: Number(a.time) || Date.now(),
       active: false,
+      keep: a.keep===true && kept++<4,
     });
   }
   if (accounts.length > MAX_ACCOUNTS) {
@@ -109,34 +115,34 @@ function readConfig(defaults) {
     (n, a) => Math.max(n, a.id + 1),
     Number.isSafeInteger(raw.next) ? raw.next : 1,
   );
-  let enabled = false;
-  try {
-    enabled = Ruang.autoSession?.() === true;
-  } catch {}
   return {
     ...defaults,
     name: asString(raw.name),
     dark: raw.dark === true,
+    look: cleanLook(raw.look),
     panels: raw.panels === 4 ? 4 : 2,
     view: raw.view === "list" ? "list" : "grid",
+    sort: validSortMode(raw.sort),
     accounts,
     watched: Array.isArray(raw.watched)
       ? [...new Set(raw.watched)].filter((id) => ids.has(id)).slice(0, 4)
       : [],
     skills,
+    stock: records(raw.stock).filter(s=>[s.name,s.folder,s.text].every(x=>typeof x==="string")).slice(0,100),
     next,
-    autoApprove: !recovery && enabled,
-    rules: isRecord(raw.rules) ? raw.rules : {},
+    autoApprove: false,
+    rules: {},
     notifyDone: raw.notifyDone === true,
     snippets: raw.snippets === true,
+    snippetSince: Number(raw.snippetSince) || 0,
   };
 }
 let migrateActivity = false;
 function readWork() {
   const raw = getJSON(() => Ruang.readActivity?.());
-  const out = { events: [], sessions: {}, last: {}, batches: [] };
+  const out = { events: [], sessions: {}, last: {}, batches: [], quotas: {} };
   if (raw === null) return out;
-  migrateActivity = raw?.schema !== 2;
+  migrateActivity = raw?.schema !== 3;
   if (
     !isRecord(raw) ||
     !Array.isArray(raw.events) ||
@@ -168,6 +174,7 @@ function readWork() {
       status,
       text,
       batch,
+      elapsed: Number.isSafeInteger(x.elapsed)&&x.elapsed>0?x.elapsed:0,
       run: asString(x.run).slice(0, 64),
     };
   }
@@ -178,6 +185,8 @@ function readWork() {
   for (const key of keys) {
     const item = entry(raw.last?.[key], key);
     if (item) out.last[key] = item;
+    const quota = sanitizeQuota(raw.quotas?.[key]);
+    if (quota) out.quotas[key] = quota;
     const days = raw.sessions?.[key];
     if (isRecord(days))
       out.sessions[key] = Object.fromEntries(
@@ -203,6 +212,7 @@ function readWork() {
           ([k, v]) =>
             /^[1-9]\d*$/.test(k) &&
             account(k) &&
+            (raw.schema !== 3 || b.profileKeys?.[k] === account(k).key) &&
             typeof v === "string" &&
             Object.hasOwn(outcomes, v),
         )
@@ -230,15 +240,21 @@ function writeWork(reset = false) {
     status: x.status,
     time: x.time,
     run: x.run,
+    elapsed:x.elapsed,
     batch: x.batch,
     text: state.snippets && !x.batch ? summaryText(x.text || "") : "",
   });
   const payload = {
-    schema: 2,
+    schema: 3,
     events: work.events.map(clean),
     sessions: work.sessions,
     last: Object.fromEntries(
       Object.entries(work.last).map(([k, v]) => [k, clean(v)]),
+    ),
+    quotas: Object.fromEntries(
+      Object.entries(work.quotas || {})
+        .map(([k, v]) => [k, sanitizeQuota(v)])
+        .filter(([, v]) => v !== null),
     ),
     batches: batches
       .filter((b) => !b.skill)
@@ -246,6 +262,7 @@ function writeWork(reset = false) {
         id,
         time,
         states,
+        profileKeys: Object.fromEntries(Object.keys(states).map(id => [id, account(id)?.key])),
         attachments,
       })),
   };

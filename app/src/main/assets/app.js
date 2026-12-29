@@ -18,20 +18,27 @@ const navItems = {
   monitor: ["Monitor", "Mode Pantau"],
   chat: ["MessagesSquare", "Ruang Obrolan"],
   broadcast: ["Send", "Broadcast"],
+  stock: ["FolderOpen", "Stok Konten"],
   approval: ["ShieldCheck", "Persetujuan"],
   log: ["History", "Log Harian"],
   stats: ["Activity", "Statistik"],
   diagnostics: ["MonitorCheck", "Diagnostik"],
   skills: ["Blocks", "Skill Tim"],
+  appearance: ["Settings", "Personalisasi"],
   settings: ["Settings", "Pengaturan"],
 };
 const state = readConfig({
   name: "",
   dark: false,
+  look: cleanLook(),
   view: "grid",
+  sort: "default",
   panels: 2,
   next: 1,
+  autoApprove: false,
+  rules: {},
   accounts: [],
+  stock: [],
   watched: [],
   skills: [
     {
@@ -63,11 +70,12 @@ window.refreshSessions = (keys) => {
     const active = keys.includes(a.key);
     if (active !== a.active) {
       if (!active) {
-        liveTasks.delete(a.key);
+        resetRoomStatus(a.key);
         diagnoses.delete(a.key);
-        if (pending.delete(a.key)) updatePending();
+        quotaLive.delete(a.key);
       }
       a.active = active;
+      if (active) startQueue.delete(a.key);
       a.time = Date.now();
       changed = true;
     }
@@ -75,12 +83,13 @@ window.refreshSessions = (keys) => {
   if (changed) {
     if (page === "diagnostics") checkRooms();
   }
-  if (!dialog.open && changed && page !== "settings") render();
+  if (!dialog.open && changed && page !== "settings" && page !== "appearance") render();
 };
 window.goBack = () => {
   if (dialog.open) dialog.close();
   else if (document.body.classList.contains("expanded"))
     document.body.classList.remove("expanded");
+  else if (page === "appearance") go("settings");
   else if (page !== "home") go("home");
   else return false;
   return true;
@@ -88,8 +97,16 @@ window.goBack = () => {
 const dialog = $("dialog"),
   content = $("#content");
 const account = (id) => state.accounts.find((a) => a.id === Number(id));
-const portrait = (a, size = 46) =>
-  `<img alt="" class="avatar" width="${size}" height="${size}" src="${photoValid(a.photo) ? a.photo : "assets/" + Number(a.pic) + ".webp"}">`;
+const portrait = (a, size = 46) => {
+  const color = validAvatarColor(a?.avatarColor);
+  if (photoValid(a?.photo)) {
+    return `<img alt="" class="avatar${color ? " avatar-ring ring-" + color : ""}" width="${size}" height="${size}" src="${a.photo}">`;
+  }
+  if (color) {
+    return `<span class="avatar avatar-swatch swatch-${color} av-${size}" aria-hidden="true">${escapeText(avatarInitials(a?.name))}</span>`;
+  }
+  return `<img alt="" class="avatar" width="${size}" height="${size}" src="assets/${Number(a?.pic) || 1}.webp">`;
+};
 function identity(a, size = 46, withStatus = false) {
   return `<div class="identity">${withStatus ? `<span class="face">${portrait(a, size)}${status(a)}</span>` : portrait(a, size)}<div class="truncate"><b>${escapeText(a.name)}</b><small>${escapeText(a.email || "muse.ai")}</small></div></div>`;
 }
@@ -107,23 +124,22 @@ function relative(time) {
         ? Math.floor(n / 60) + " jam lalu"
         : Math.floor(n / 1440) + " hari lalu";
 }
-function save(removing = "") {
+function save(removing = "", replace = false) {
   if (recovery) {
     notice("Pulihkan dulu daftar profil lewat Pengaturan.");
     return false;
   }
-  const config = JSON.stringify({ ...state, autoApprove: false });
+  const config = JSON.stringify({ ...state, autoApprove: false, rules: {} });
   let success = false;
   try {
-    success =
-      removing && Ruang.saveRemoving
-        ? Ruang.saveRemoving(config, removing)
-        : Ruang.save(config);
+    if (replace) success = Ruang.replaceConfig(config);
+    else if (removing && Ruang.saveRemoving) success = Ruang.saveRemoving(config, removing);
+    else success = Ruang.save(config);
   } catch {}
   if (!success) {
     const msg =
       config.length > 2000000
-        ? "Batas penyimpanan konfigurasi terlampaui. Ringkas instruksi Skill."
+        ? "Batas penyimpanan konfigurasi terlampaui. Ringkas Skill atau Stok Konten."
         : "Data belum tersimpan. Periksa ruang penyimpanan.";
     problem("config", msg);
     const err = dialog.open && dialog.querySelector("form");
@@ -153,7 +169,7 @@ function sidebar() {
     `<div class="brand"><img alt="" src="assets/mark.svg">Ruang Muse${tool("nav", "X", "Tutup menu", "", "mobile")}</div>
  <div class="side-scroll"><h4>Menu utama</h4>
  <nav>${Object.entries(navItems)
-   .filter(([k]) => k !== "settings")
+   .filter(([k]) => k !== "settings" && k !== "appearance")
    .map(([k, [ico, label]]) =>
      btn(
        "go",
@@ -179,16 +195,18 @@ function sidebar() {
 function card(a) {
   return `<article class="card">
  <div class="card-head">${identity(a, 46, true)}${tool("more", "Ellipsis", "Opsi " + escapeText(a.name), a.id, "more", 21)}</div>
- <div class="summary">${taskLine(a)}</div>
+ <div class="summary">${a.keep ? '<small class="keep-badge">☀ Dijaga</small>' : ""}${taskLine(a)}${quotaBlock(a)}</div>
  <div class="actions">${a.active ? btn("room", "", "Buka Ruang " + icon("ArrowUpRight", 16), "soft", a.id) + tool("toggle", "Moon", "Tidurkan " + escapeText(a.name), a.id, "border") : btn("toggle", "Sun", "Bangunkan", "border", a.id, 17) + tool("room", "MessageSquare", "Buka ruang", a.id, "border")}</div>
  </article>`;
 }
 function home() {
   const all = state.accounts,
     on = all.filter((a) => a.active).length;
-  const list = all.filter(
+  const sortMode = validSortMode(state.sort);
+  const filtered = all.filter(
     (a) => filter === "all" || a.active === (filter === "on"),
   );
+  const list = sortAccounts(filtered, sortMode, work?.quotas);
   const filters = { all: "Semua status", on: "Aktif", off: "Tidur" };
   return `<div class="hero">
  <canvas id="sky" aria-hidden="true"></canvas>
@@ -199,6 +217,7 @@ function home() {
  </div>
  ${!supported ? '<article class="guide"><h3>Profil terpisah belum tersedia</h3><p>Perbarui Android System WebView dan Chrome di Play Store, lalu buka kembali aplikasi. Ruang tetap terkunci hingga perangkat mendukung pemisahan profil.</p></article>' : ""}
  <div class="section-head"><h2>Akun Saya <span class="count">${list.length}</span></h2>
+ <div class="section-controls">
  <div class="filter">${icon("SlidersHorizontal", 16)}<span>${filters[filter]}</span>${icon("ChevronDown", 15)}<select aria-label="Filter status" id="filter">${Object.entries(
    filters,
  )
@@ -207,7 +226,15 @@ function home() {
        `<option value="${k}" ${filter === k ? "selected" : ""}>${l}</option>`,
    )
    .join("")}</select></div>
- <div class="switch">${tool("view", "LayoutGrid", "Tampilan kartu", "grid", state.view === "grid" ? "chosen" : "", 17)}${tool("view", "List", "Tampilan daftar", "list", state.view === "list" ? "chosen" : "", 18)}</div></div>
+ <div class="filter sort-control">${icon("ChevronsUpDown", 16)}<span>${SORT_MODES[sortMode]}</span>${icon("ChevronDown", 15)}<select aria-label="Urutkan akun" id="sort">${Object.entries(
+   SORT_MODES,
+ )
+   .map(
+     ([k, l]) =>
+       `<option value="${k}" ${sortMode === k ? "selected" : ""}>${l}</option>`,
+   )
+   .join("")}</select></div>
+ <div class="switch">${tool("view", "LayoutGrid", "Tampilan kartu", "grid", state.view === "grid" ? "chosen" : "", 17)}${tool("view", "List", "Tampilan daftar", "list", state.view === "list" ? "chosen" : "", 18)}</div></div></div>
  ${all.length > 1 ? `<div class="bulk">${on < all.length ? btn("wakeAll", "Sun", "Bangunkan semua", "soft", "", 15) : ""}${on ? btn("sleepAll", "Moon", "Tidurkan semua", "border", "", 15) : ""}</div>` : ""}
  <div class="accounts ${state.view}">${list.map(card).join("")}
  ${!all.length ? `<article class="guide"><span class="profile-icon">${icon("Users", 23)}</span><h3>Mulai dengan akun pertama</h3><p>Beri nama ruang, lalu masuk langsung di muse.ai. Setiap akun memakai profil browser sendiri.</p>${btn("add", "Plus", "Tambah Akun", "soft")}</article>` : filter === "all" ? btn("add", "", `<span class="add-circle">${icon("Plus", 23)}</span>Tambah Akun`, "add-card") : list.length ? "" : empty("Tidak ada akun dengan status ini.", btn("clear", "", "Tampilkan semua", "soft"))}</div>`;
@@ -234,12 +261,18 @@ function edit(a) {
   }
   dropStagedAvatar();
   const custom = photoValid(a?.photo);
+  const selectedColor = validAvatarColor(a?.avatarColor);
   showDialog(
     a ? "Edit Akun" : "Tambah Akun",
     `<form id="edit" data-id="${a?.id || ""}">
  <p>Nama dan email hanya untuk menandai ruang di perangkat ini. Login dilakukan langsung di muse.ai.</p>
  <label>Nama akun<input required name="name" maxlength="32" placeholder="Contoh: Tim Desain" value="${escapeText(a?.name || "")}"></label>
  <label>Email (opsional)<input type="email" name="email" maxlength="90" placeholder="nama@contoh.com" value="${escapeText(a?.email || "")}"></label>
+ <strong>Warna avatar</strong>
+ <div class="color-palette" role="radiogroup" aria-label="Warna avatar">
+   <label class="color-choice" title="Bawaan"><input type="radio" name="avatarColor" value="" aria-label="Warna bawaan" ${!selectedColor ? "checked" : ""}><span class="swatch-dot swatch-none" aria-hidden="true">${icon("X", 14)}</span></label>
+   ${AVATAR_COLORS.map((c) => `<label class="color-choice" title="${c.label}"><input type="radio" name="avatarColor" value="${c.id}" aria-label="Warna ${c.label}" ${selectedColor === c.id ? "checked" : ""}><span class="swatch-dot swatch-${c.id}" aria-hidden="true"></span></label>`).join("")}
+ </div>
  <strong>Avatar</strong><div class="avatars">${Array.from({ length: 6 }, (_, j) => `<label><input type="radio" name="pic" value="${j + 1}" aria-label="Avatar ${j + 1}" ${!custom && (a?.pic || (state.accounts.length % 6) + 1) === j + 1 ? "checked" : ""}>${portrait({ pic: j + 1 }, 40)}</label>`).join("")}</div>
  <div class="photoPick"><label class="photoOption" ${custom ? "" : "hidden"}><input type="radio" name="pic" aria-label="Foto pilihan" value="photo" ${custom ? "checked" : ""}><img class="avatar" alt="" width="40" height="40" ${custom ? 'src="' + a.photo + '"' : ""}></label>
  <button type="button" data-photo class="border">${icon("Image", 16)}Pilih dari galeri</button></div>
@@ -251,6 +284,7 @@ function options(a) {
     "Opsi Akun",
     `<div class="option-head">${identity(a, 46, true)}</div><div class="options">
  ${btn("room", "MessageSquare", "Ruang Obrolan", "", a.id)}
+ ${btn("keep","Sun",a.keep?"Berhenti menjaga akun":"Jaga tetap aktif · maks. 4","",a.id)}
  ${btn("accountSkills", "Blocks", "Skill akun", "", a.id)}
  ${btn("checkAccount", "MonitorCheck", "Diagnostik akun", "", a.id)}
  ${btn("edit", "Pencil", "Edit akun", "", a.id)}
@@ -346,6 +380,7 @@ function skillPage() {
       "border import-skill",
     ) +
     `<label>Skill akun<select id="skillOwner">${accountOptions(skillOwner, "Semua skill")}</select></label>` +
+    collectionTools("skills") + '<small id="libraryCount"></small>' +
     (matches.length
       ? `<div class="panels">${matches
           .map(
@@ -353,7 +388,7 @@ function skillPage() {
               name,
               text,
               i,
-            }) => `<article class="skill"><div class="row">${icon("FileText", 22)}<h3>${escapeText(name)}</h3></div><p>${escapeText(text)}</p>
+            }) => `<article class="skill" data-entry="${i}"><div class="row">${icon("FileText", 22)}<h3>${escapeText(name)}</h3></div><p>${escapeText(text)}</p>
  ${skillLinks(i)}
  <div class="row">${tool("editSkill", "Pencil", "Edit skill", i)}${tool("deleteSkill", "Trash2", "Hapus skill", i, "danger")}${btn("copySkill", "FileText", "Salin", "soft", i)}</div></article>`,
           )
@@ -366,7 +401,7 @@ function editSkill(i, imported) {
   const skill = state.skills[i] || imported;
   showDialog(
     i >= 0 ? "Edit Skill" : "Tambah Skill",
-    `<form id="skill" data-index="${i}"><label>Nama<input name="name" maxlength="50" required value="${escapeText(skill?.name || "")}"></label><label>Instruksi<textarea name="text" maxlength="35000" required>${escapeText(skill?.text || "")}</textarea></label><label>Sumber<select name="owner">${accountOptions(i >= 0 ? skill?.from || 0 : skillOwner, "Skill Tim")}</select></label><button class="primary">Simpan</button></form>`,
+    `<form id="skill" data-index="${i}"><label>Nama<input name="name" maxlength="50" required value="${escapeText(skill?.name || "")}"></label><label>Instruksi<textarea name="text" maxlength="35000" required>${escapeText(skill?.text || "")}</textarea></label><label>Sumber<select name="owner">${accountOptions(i >= 0 ? skill?.from || 0 : skillOwner, "Skill Tim")}</select></label><small class="error" role="alert"></small><button class="primary">Simpan</button></form>`,
   );
 }
 function settings() {
@@ -378,7 +413,7 @@ function settings() {
         " · Aplikasi independen untuk Android.",
     ) +
     `<article class="prefs"><form id="profile"><label>Nama tampilan<input name="name" maxlength="32" placeholder="Nama kamu" value="${escapeText(state.name)}" required></label><button class="primary">Simpan</button></form>
- <div class="row">Tema dasbor${btn("theme", state.dark ? "Sun" : "Moon", state.dark ? "Pakai tema terang" : "Pakai tema gelap", "border")}</div>
+ <div class="row settings-link">${btn("go","Sun","Tampilan &amp; Personalisasi","soft full","appearance")}</div>
  <div class="row privacy">
    <button type="button" role="switch" data-act="screenshots" aria-checked="${Ruang.screenshotsAllowed()}" aria-describedby="capture-hint">
      Izinkan Screenshot<span aria-hidden="true"></span>
@@ -392,7 +427,9 @@ function settings() {
  ${recovery ? btn("restore", "RefreshCw", "Pulihkan profil lokal", "soft full") : ""}
  ${backupSettingsSection()}
  ${updateSettingsSection()}
- <div class="row settings-link">${btn("go", "ShieldCheck", "Notifikasi dan Auto Approve", "soft", "approval")}</div>
+ <div class="row settings-link">${btn("go", "ShieldCheck", "Notifikasi dan Persetujuan", "soft", "approval")}</div>
+ <div class="row settings-link">${btn("go", "MonitorCheck", "Diagnostik akun & kuota", "border", "diagnostics")}</div>
+ ${quotaDiagnosticSummary()}
  <div class="row">Profil WebView terpisah <b>${supported ? "Didukung" : "Belum tersedia"}</b></div>
  <div class="row"><p>Status aktif berarti ruang browser terbuka. Tidur menutup ruang dan mempertahankan data sesi yang diizinkan situs. Untuk keluar dari akun, gunakan menu keluar di Muse.</p></div></article>`
   );
@@ -404,7 +441,7 @@ function render() {
       ? [focused.selectionStart, focused.selectionEnd, focused.scrollTop]
       : null;
   const oldDetails = $(".history")?.open;
-  document.documentElement.classList.toggle("dark", state.dark);
+  applyLook();
   document.title = navItems[page][1] + " · Ruang Muse";
   sidebar();
   content.innerHTML = {
@@ -417,9 +454,13 @@ function render() {
     stats: statistics,
     diagnostics,
     skills: skillPage,
+    stock: stockPage,
     settings,
+    appearance,
   }[page]();
+  if (page === "appearance") bindAppearance();
   startSky();
+  filterCollection();
   if (cursor && $("#broadcastText")) {
     const area = $("#broadcastText");
     area.focus({ preventScroll: true });
@@ -427,9 +468,10 @@ function render() {
     area.scrollTop = cursor[2];
   }
   if (oldDetails && $(".history")) $(".history").open = true;
-  if (Ruang.setDarkBars) Ruang.setDarkBars(state.dark);
+
 }
 function go(to) {
+  if (to === "appearance") beginLook();
   page = to;
   if (to === "diagnostics") checkRooms();
   filter = "all";
@@ -468,6 +510,7 @@ document.addEventListener("click", (e) => {
     a = account(id);
   if (dialog.open) dialog.close();
   if (act !== "nav") document.body.classList.remove("expanded");
+  if(libraryAction(act,id) || activityAction(act,id,el)) return;
   if (workAction(act, id, el)) return;
   const before = { ...state, skills: state.skills.slice() };
   switch (act) {
@@ -494,6 +537,8 @@ document.addEventListener("click", (e) => {
       return;
     }
     case "theme":
+      if (page === "appearance") return toggleLook();
+      state.look = { ...state.look, system: false };
       state.dark = !state.dark;
       break;
     case "view":
@@ -575,11 +620,27 @@ document.addEventListener("submit", (e) => {
   const ids = data.getAll("accounts").map(Number);
   if (data.has("name") && !name) return form.elements.name.focus();
   if (e.submitter?.name) data.set(e.submitter.name, e.submitter.value);
+  if (name && hasForbiddenNameChars(name)) {
+    let error = form.querySelector(".error");
+    if (!error) {
+      error = document.createElement("p");
+      error.className = "error";
+      form.append(error);
+    }
+    error.textContent = "Nama mengandung karakter format yang tidak didukung backup.";
+    return;
+  }
+  if(form.id==="stockForm") return saveStock(form,data);
   if (workSubmit(form, data)) return;
   const before = { ...state, skills: state.skills.slice() };
   switch (form.id) {
     case "edit": {
       const email = data.get("email").trim();
+      if (email && !isValidEmailJS(email)) {
+        form.querySelector(".error").textContent =
+          "Masukkan email lengkap seperti nama@contoh.com atau kosongkan kolom ini.";
+        return;
+      }
       if (
         email &&
         state.accounts.some(
@@ -597,6 +658,7 @@ document.addEventListener("submit", (e) => {
         email,
         photo,
         pic: custom ? account(id)?.pic || 1 : Number(data.get("pic")),
+        avatarColor: validAvatarColor(data.get("avatarColor")),
       };
       if (id) {
         const item = account(id),
@@ -628,6 +690,7 @@ document.addEventListener("submit", (e) => {
           ...attrs,
           id: newId,
           key: crypto.randomUUID(),
+          backupId: crypto.randomUUID(),
           active: false,
           time: Date.now(),
         };
@@ -658,9 +721,13 @@ document.addEventListener("submit", (e) => {
       state.watched = ids;
       break;
     case "skill": {
-      const text = data.get("text").trim(),
+      const text = data.get("text"),
         index = Number(form.dataset.index);
-      if (!text) return form.elements.text.focus();
+      if (!text.trim()) return form.elements.text.focus();
+      if (text.length > BACKUP_LIMITS.maxSkillText || text.includes("\0"))
+        return form.querySelector(".error").textContent = "Isi Skill tidak valid atau terlalu panjang.";
+      if (duplicateEntry(state.skills,{name,text},index)) return form.querySelector(".error").textContent="Instruksi Skill ini sudah ada.";
+      if(index<0 && state.skills.length>=collectionMax) return form.querySelector(".error").textContent="Maksimal 100 Skill.";
       const from = Number(data.get("owner")) || 0;
       if (index < 0)
         state.skills.push({ name, text, from, links: [], revision: 1 });
@@ -693,6 +760,12 @@ document.addEventListener("change", (e) => {
   if (workChange(e.target)) return;
   if (e.target.id === "filter") {
     filter = e.target.value;
+    render();
+  }
+  if (e.target.id === "sort") {
+    const prev = state.sort;
+    state.sort = validSortMode(e.target.value);
+    if (!save()) state.sort = prev;
     render();
   }
 });
